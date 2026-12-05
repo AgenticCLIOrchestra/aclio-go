@@ -77,8 +77,8 @@ func SetEventHandlerFactory(h EventHandlerFactory) { cliexec.SetEventHandlerFact
 // Request is a provider-agnostic invocation. The common fields map to each
 // provider's equivalent; provider-specific extras ride along in ClaudeOpts /
 // CodexOpts (only the non-shared fields of those are consulted — Prompt,
-// Model, schema, resume id, name, streaming, the log writer, stderr and the
-// event handler always come from this Request).
+// Model, schema, resume id, name, streaming, the log writer, stderr, env and
+// the event handler always come from this Request).
 type Request struct {
 	Provider Provider
 	Dir      string
@@ -104,6 +104,12 @@ type Request struct {
 	// library's log lines). nil means os.Stderr. A writer shared between
 	// concurrent calls must be safe for concurrent use.
 	Stderr io.Writer
+	// Env holds KEY=VALUE entries added to the CLI's environment for this
+	// call only (a session: for each process it starts), on top of the
+	// host's; an entry wins over the host's value for the same key. Use it to
+	// give concurrent calls their own API key without changing the process
+	// environment. It is never written to the debug dumps.
+	Env []string
 	// EventHandlerFactory is called once at the start of this call and
 	// returns the handler that sees, and may change, every line logged for it
 	// (see the stream package). nil uses the process-wide factory set by
@@ -206,6 +212,7 @@ func claudeOpts(req Request) claude.RunOpts {
 		ResumeSessionID:     req.ResumeID,
 		LogWriter:           req.LogWriter,
 		Stderr:              req.Stderr,
+		Env:                 req.Env,
 		EventHandlerFactory: req.EventHandlerFactory,
 	}
 	if e := req.ClaudeOpts; e != nil {
@@ -231,6 +238,7 @@ func codexOpts(req Request) codex.RunOpts {
 		ResumeSessionID:     req.ResumeID,
 		LogWriter:           req.LogWriter,
 		Stderr:              req.Stderr,
+		Env:                 req.Env,
 		EventHandlerFactory: req.EventHandlerFactory,
 	}
 	if e := req.CodexOpts; e != nil {

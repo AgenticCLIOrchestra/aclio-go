@@ -86,7 +86,7 @@ func Start(absDir string, opts RunOpts) (*Session, error) {
 
 	debugSettings(opts.TempDir, cliexec.DebugStamp(), opts)
 
-	cmd := cliexec.Command(absDir, "claude", args, opts.Stderr)
+	cmd := cliexec.Command(absDir, "claude", args, opts.Stderr, opts.Env)
 	pipe, err := cliexec.Spawn(cmd)
 	if err != nil {
 		return nil, err

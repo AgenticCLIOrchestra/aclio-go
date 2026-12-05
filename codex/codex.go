@@ -78,6 +78,12 @@ type RunOpts struct {
 	// not the [codex] log lines). nil means os.Stderr. A writer shared between
 	// concurrent calls must be safe for concurrent use.
 	Stderr io.Writer `json:"-"`
+	// Env holds KEY=VALUE entries added to the codex CLI's environment for
+	// this call only, on top of the host's; an entry wins over the host's
+	// value for the same key. Use it to give concurrent calls their own API
+	// key without changing the process environment. It is never written to
+	// the debug dumps.
+	Env []string `json:"-"`
 	// EventHandlerFactory is called once at the start of this call and
 	// returns the handler that sees, and may change, every line logged for it
 	// (see the stream package). nil uses the process-wide factory (see
@@ -114,7 +120,7 @@ func Run(absDir string, opts RunOpts) (string, *RunResult, error) {
 	debugSettings(opts.TempDir, stamp, opts)
 	debugPrompt(opts.TempDir, stamp, opts.Name, opts.Prompt)
 
-	cmd := cliexec.Command(absDir, "codex", args, opts.Stderr)
+	cmd := cliexec.Command(absDir, "codex", args, opts.Stderr, opts.Env)
 	// The prompt travels via stdin, not as a positional argument: a single
 	// argv element is capped at ~128 KB on Linux (MAX_ARG_STRLEN) and the
 	// whole argv+env near ~1 MB elsewhere, and payload-carrying prompts blow

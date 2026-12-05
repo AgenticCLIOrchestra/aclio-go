@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -44,6 +45,21 @@ func TestDebugSettingsBlanksPrompt(t *testing.T) {
 	}
 	if dumped.Prompt != "" {
 		t.Errorf("settings dump kept the prompt %q; want it blanked", dumped.Prompt)
+	}
+}
+
+// TestDebugSettingsOmitsEnv — Env carries secrets such as API keys, so the
+// settings dump must never write it to disk.
+func TestDebugSettingsOmitsEnv(t *testing.T) {
+	dir := t.TempDir()
+	debugSettings(dir, "s", RunOpts{Name: "op", Env: []string{"ANTHROPIC_API_KEY=sk-ant-secret-value"}})
+
+	data, err := os.ReadFile(filepath.Join(dir, "s-op-settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "sk-ant-secret-value") || strings.Contains(string(data), "ANTHROPIC_API_KEY") {
+		t.Errorf("settings dump leaked Env: %s", data)
 	}
 }
 

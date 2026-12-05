@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-05
+
+### Added
+- Per-call environment: `Request.Env` (also `claude.RunOpts.Env` / `codex.RunOpts.Env`) holds `KEY=VALUE` entries added to that call's CLI process environment, over the host's; an entry wins over the host's value for the same key. Concurrent calls can now each carry their own API key (e.g. `ANTHROPIC_API_KEY`) without changing the process environment and serializing on it. With Claude sessions, it applies to every process the session starts. Like `LogWriter`, it is a shared field, so it always comes from the `Request`. It is excluded from the settings debug dump. With no entries, the CLI inherits the host's environment as before
+
 ## [0.13.0] - 2026-11-21
 
 ### Added
@@ -145,6 +150,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.14.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.11.3...v0.12.0
 [0.11.3]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.11.2...v0.11.3

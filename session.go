@@ -39,7 +39,7 @@ type Session struct {
 
 // StartSession checks req and returns a session for it. req configures every
 // turn: Provider, Dir, Model, Name, Stream (implied for Claude), LogWriter,
-// Stderr, EventHandlerFactory and the provider extras; ResumeID picks up an
+// Stderr, Env, EventHandlerFactory and the provider extras; ResumeID picks up an
 // existing conversation (and ClaudeOpts.ForkSession forks it). req.Prompt
 // must be empty — send prompts with Send.
 //
