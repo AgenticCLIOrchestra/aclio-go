@@ -19,8 +19,10 @@ func captureLog(t *testing.T, prefix string, fn func(cliexec.Logger)) string {
 }
 
 func TestHandleStreamLineRendering(t *testing.T) {
-	big := strings.Repeat("x", 250)
-	bigDenied := strings.Repeat("y", 250)
+	big := strings.Repeat("x", cliexec.MaxText+50)
+	bigDenied := strings.Repeat("y", cliexec.MaxText+50)
+	longCommand := "git log --oneline -3 master; " + strings.Repeat("z", 500)
+	hugeCommand := strings.Repeat("c", cliexec.MaxToolInput+50)
 	sysOther := `{"type":"system","subtype":"rate_limit_event"}`
 	sysThinking := `{"type":"system","subtype":"thinking_tokens","estimated_tokens":300,"estimated_tokens_delta":100}`
 	sysBadInit := `{"type":"system","subtype":"init","tools":"not a list"}`
@@ -41,14 +43,24 @@ func TestHandleStreamLineRendering(t *testing.T) {
 			"[claude] [text] hello there",
 		},
 		{
-			"thinking truncated at 200",
+			"thinking truncated at MaxText",
 			`{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"` + big + `"}]}}`,
-			"[claude] [thinking] " + strings.Repeat("x", 200) + "...",
+			"[claude] [thinking] " + strings.Repeat("x", cliexec.MaxText) + "...",
 		},
 		{
 			"tool_use Bash summary",
 			`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"go test ./..."}}]}}`,
 			"[claude] [tool] [Bash] go test ./...",
+		},
+		{
+			"tool_use Bash long command kept whole",
+			`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"` + longCommand + `"}}]}}`,
+			"[claude] [tool] [Bash] " + longCommand,
+		},
+		{
+			"tool_use Bash truncated at MaxToolInput",
+			`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"` + hugeCommand + `"}}]}}`,
+			"[claude] [tool] [Bash] " + strings.Repeat("c", cliexec.MaxToolInput) + "...",
 		},
 		{
 			"tool_use Read summary",
@@ -91,9 +103,9 @@ func TestHandleStreamLineRendering(t *testing.T) {
 			"[claude] [tool] [denied] nope, blocked",
 		},
 		{
-			"denied tool_result truncated at 200",
+			"denied tool_result truncated at MaxText",
 			`{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"` + bigDenied + `"}]}}`,
-			"[claude] [tool] [denied] " + strings.Repeat("y", 200) + "...",
+			"[claude] [tool] [denied] " + strings.Repeat("y", cliexec.MaxText) + "...",
 		},
 		{
 			"tool_result without error is silent",

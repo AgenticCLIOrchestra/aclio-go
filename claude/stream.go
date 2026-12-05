@@ -112,7 +112,7 @@ func renderUserEvent(event claudeevent.UserEvent, logger cliexec.Logger) []strin
 		if block.Type == claudeevent.BlockToolResult && block.IsError {
 			// Truncate: a denied Bash call can carry kilobytes of output, and one
 			// screen-flooding line breaks the scannable-stream contract.
-			lines = append(lines, cliexec.Line(logger, "[tool] [denied] %s", cliexec.Truncate(strings.TrimSpace(block.Content), 200)))
+			lines = append(lines, cliexec.Line(logger, "[tool] [denied] %s", cliexec.Truncate(strings.TrimSpace(block.Content), cliexec.MaxText)))
 		}
 	}
 	return lines
@@ -125,12 +125,12 @@ func renderAssistantEvent(event claudeevent.AssistantEvent, logger cliexec.Logge
 		case claudeevent.BlockThinking:
 			trimmed := strings.TrimSpace(block.Thinking)
 			if trimmed != "" {
-				lines = append(lines, cliexec.Line(logger, "[thinking] %s", cliexec.Truncate(trimmed, 200)))
+				lines = append(lines, cliexec.Line(logger, "[thinking] %s", cliexec.Truncate(trimmed, cliexec.MaxText)))
 			}
 		case claudeevent.BlockText:
 			trimmed := strings.TrimSpace(block.Text)
 			if trimmed != "" {
-				lines = append(lines, cliexec.Line(logger, "[text] %s", cliexec.Truncate(trimmed, 200)))
+				lines = append(lines, cliexec.Line(logger, "[text] %s", cliexec.Truncate(trimmed, cliexec.MaxText)))
 			}
 		case claudeevent.BlockToolUse:
 			if summary := formatToolInput(block.Name, block.Input); summary != "" {
@@ -141,7 +141,7 @@ func renderAssistantEvent(event claudeevent.AssistantEvent, logger cliexec.Logge
 			if err != nil {
 				continue
 			}
-			lines = append(lines, cliexec.Line(logger, "[tool] [%s] %s", block.Name, cliexec.Truncate(string(text), 200)))
+			lines = append(lines, cliexec.Line(logger, "[tool] [%s] %s", block.Name, cliexec.Truncate(string(text), cliexec.MaxToolInput)))
 		}
 	}
 	return lines
@@ -163,18 +163,18 @@ func formatToolInput(name string, input any) string {
 		pattern, _ := m["pattern"].(string)
 		path, _ := m["path"].(string)
 		if path != "" {
-			return cliexec.Truncate(pattern+" in "+path, 150)
+			return cliexec.Truncate(pattern+" in "+path, cliexec.MaxToolInput)
 		}
-		return cliexec.Truncate(pattern, 150)
+		return cliexec.Truncate(pattern, cliexec.MaxToolInput)
 	case "Glob":
 		pattern, _ := m["pattern"].(string)
-		return cliexec.Truncate(pattern, 150)
+		return cliexec.Truncate(pattern, cliexec.MaxToolInput)
 	case "Read", "Edit", "Write":
 		path, _ := m["file_path"].(string)
-		return cliexec.Truncate(path, 150)
+		return cliexec.Truncate(path, cliexec.MaxToolInput)
 	case "Bash":
 		cmd, _ := m["command"].(string)
-		return cliexec.Truncate(cmd, 150)
+		return cliexec.Truncate(cmd, cliexec.MaxToolInput)
 	default:
 		return ""
 	}

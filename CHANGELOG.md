@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.1] - 2026-12-05
+
+### Changed
+- Log lines keep far more: a tool call's input (a Bash command, a path, a Grep or Glob pattern, another tool's raw JSON; Codex's commands) up to 2000 characters, was 150 or 200, so a reader sees what ran; text, thinking, denied tool results and Codex errors up to 1000, was 200. Truncation counts characters, never splitting one, where it cut bytes
+
 ## [0.14.0] - 2026-12-05
 
 ### Added
@@ -150,6 +155,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.14.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.11.3...v0.12.0

@@ -93,7 +93,7 @@ func renderEvent(event codexEvent, item codexItem, line string, logger cliexec.L
 	case "item.completed":
 		return renderItem(item, logger)
 	case "error":
-		return []string{cliexec.Line(logger, "[error] %s", cliexec.Truncate(line, 200))}
+		return []string{cliexec.Line(logger, "[error] %s", cliexec.Truncate(line, cliexec.MaxText))}
 	default:
 		return []string{cliexec.Line(logger, "[%s]", event.Type)}
 	}
@@ -111,9 +111,9 @@ func renderItem(item codexItem, logger cliexec.Logger) []string {
 		if item.Type == "reasoning" {
 			tag = "[reasoning]"
 		}
-		return []string{cliexec.Line(logger, "%s %s", tag, cliexec.Truncate(trimmed, 200))}
+		return []string{cliexec.Line(logger, "%s %s", tag, cliexec.Truncate(trimmed, cliexec.MaxText))}
 	case "command_execution":
-		return []string{cliexec.Line(logger, "[command] %s", cliexec.Truncate(item.Command, 150))}
+		return []string{cliexec.Line(logger, "[command] %s", cliexec.Truncate(item.Command, cliexec.MaxToolInput))}
 	default:
 		return []string{cliexec.Line(logger, "[item] [%s]", item.Type)}
 	}

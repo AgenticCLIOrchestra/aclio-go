@@ -115,3 +115,21 @@ func TestConcurrentLoggersAndSetLogWriter(t *testing.T) {
 		}
 	}
 }
+
+func TestTruncate(t *testing.T) {
+	for _, c := range []struct {
+		s    string
+		max  int
+		want string
+	}{
+		{"short", 10, "short"},
+		{"exactly", 7, "exactly"},
+		{"abcdef", 3, "abc..."},
+		{"žluťoučký", 4, "žluť..."}, // runes, never half a character
+		{"žluť", 4, "žluť"},         // 8 bytes, 4 runes: whole
+	} {
+		if got := Truncate(c.s, c.max); got != c.want {
+			t.Errorf("Truncate(%q, %d) = %q, want %q", c.s, c.max, got, c.want)
+		}
+	}
+}
