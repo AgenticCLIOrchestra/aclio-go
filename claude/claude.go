@@ -79,6 +79,12 @@ type RunOpts struct {
 	// not the [claude] log lines). nil means os.Stderr. A writer shared between
 	// concurrent calls must be safe for concurrent use.
 	Stderr io.Writer `json:"-"`
+	// Env holds KEY=VALUE entries added to the claude CLI's environment for
+	// this call only (a session: for its process), on top of the host's; an
+	// entry wins over the host's value for the same key. Use it to give
+	// concurrent calls their own ANTHROPIC_API_KEY without changing the
+	// process environment. It is never written to the debug dumps.
+	Env []string `json:"-"`
 	// EventHandlerFactory is called once at the start of this call and
 	// returns the handler that sees, and may change, every line logged for it
 	// (see the stream package). nil uses the process-wide factory (see
@@ -109,7 +115,7 @@ func Run(absDir string, opts RunOpts) (string, error) {
 	debugSettings(opts.TempDir, stamp, opts)
 	debugPrompt(opts.TempDir, stamp, opts.Name, opts.Prompt)
 
-	cmd := cliexec.Command(absDir, "claude", args, opts.Stderr)
+	cmd := cliexec.Command(absDir, "claude", args, opts.Stderr, opts.Env)
 	// The prompt travels via stdin, not as a `-p` argument: a single argv
 	// element is capped at ~128 KB on Linux (MAX_ARG_STRLEN) and the whole
 	// argv+env near ~1 MB elsewhere, and payload-carrying prompts blow past

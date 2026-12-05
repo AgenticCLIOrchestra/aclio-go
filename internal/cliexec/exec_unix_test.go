@@ -52,7 +52,7 @@ func waitForReady(t *testing.T, dir string) {
 // there; its stdout is still captured separately. nil keeps os.Stderr.
 func TestCommandStderr(t *testing.T) {
 	var stderr strings.Builder
-	cmd := Command(t.TempDir(), "sh", []string{"-c", "echo out; echo oops >&2"}, &stderr)
+	cmd := Command(t.TempDir(), "sh", []string{"-c", "echo out; echo oops >&2"}, &stderr, nil)
 	out, err := Capture(cmd)
 	if err != nil {
 		t.Fatal(err)
@@ -64,14 +64,58 @@ func TestCommandStderr(t *testing.T) {
 		t.Errorf("stderr = %q, want \"oops\"", stderr.String())
 	}
 
-	if got := Command(t.TempDir(), "true", nil, nil).Stderr; got != os.Stderr {
+	if got := Command(t.TempDir(), "true", nil, nil, nil).Stderr; got != os.Stderr {
 		t.Errorf("nil stderr: cmd.Stderr = %v, want os.Stderr", got)
+	}
+}
+
+// TestCommandEnv — the env entries reach this child only, over the host's
+// environment: they win over a host value for the same key, the rest of the
+// host's environment still reaches the child, and the process environment is
+// left alone. No entries keeps cmd.Env nil, so the child inherits as is.
+func TestCommandEnv(t *testing.T) {
+	t.Setenv("ACLIO_TEST_HOST", "host")
+	t.Setenv("ACLIO_TEST_KEY", "host-key")
+
+	run := func(key string) string {
+		cmd := Command(t.TempDir(), "sh", []string{"-c", `printf '%s|%s' "$ACLIO_TEST_HOST" "$ACLIO_TEST_KEY"`}, nil,
+			[]string{"ACLIO_TEST_KEY=" + key})
+		out, err := Capture(cmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := run("call-a"); got != "host|call-a" {
+		t.Errorf("child env = %q, want %q", got, "host|call-a")
+	}
+	if got := run("call-b"); got != "host|call-b" {
+		t.Errorf("child env = %q, want %q", got, "host|call-b")
+	}
+	if got := os.Getenv("ACLIO_TEST_KEY"); got != "host-key" {
+		t.Errorf("process env changed: ACLIO_TEST_KEY = %q, want %q", got, "host-key")
+	}
+
+	if got := Command(t.TempDir(), "true", nil, nil, nil).Env; got != nil {
+		t.Errorf("no env: cmd.Env = %v, want nil", got)
+	}
+}
+
+// TestEnvOverCopiesBase — layering never writes into base's backing array,
+// so concurrent calls sharing one base can't see each other's entries.
+func TestEnvOverCopiesBase(t *testing.T) {
+	base := make([]string, 1, 4)
+	base[0] = "A=1"
+	x := EnvOver(base, []string{"K=x"})
+	y := EnvOver(base, []string{"K=y"})
+	if x[1] != "K=x" || y[1] != "K=y" {
+		t.Errorf("EnvOver shared base storage: x=%v y=%v", x, y)
 	}
 }
 
 // TestCommandDetachesSession — the child runs in its own session (D3.1).
 func TestCommandDetachesSession(t *testing.T) {
-	cmd := Command(t.TempDir(), "sleep", []string{"30"}, nil)
+	cmd := Command(t.TempDir(), "sleep", []string{"30"}, nil, nil)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +156,7 @@ func TestGuardKillsProcessGroup(t *testing.T) {
 	dir := t.TempDir()
 	// touch ready after the trap is set and the grandchild is backgrounded, so
 	// readiness means "whole group up and ignoring SIGINT".
-	cmd := Command(dir, "sh", []string{"-c", "trap '' INT; echo $$; sleep 60 & touch ready; sleep 60"}, nil)
+	cmd := Command(dir, "sh", []string{"-c", "trap '' INT; echo $$; sleep 60 & touch ready; sleep 60"}, nil, nil)
 	var out string
 	var capErr error
 	done := make(chan struct{})
@@ -163,7 +207,7 @@ func TestCaptureReturnsErrInterrupted(t *testing.T) {
 	defer swapInterruptChan(injected)()
 
 	dir := t.TempDir()
-	cmd := Command(dir, "sh", []string{"-c", "touch ready; sleep 60"}, nil)
+	cmd := Command(dir, "sh", []string{"-c", "touch ready; sleep 60"}, nil, nil)
 	done := make(chan error, 1)
 	go func() {
 		_, err := Capture(cmd)
@@ -189,7 +233,7 @@ func TestGuardScopedToRun(t *testing.T) {
 	injected := make(chan os.Signal, 1)
 	defer swapInterruptChan(injected)()
 
-	cmd := Command(t.TempDir(), "true", nil, nil)
+	cmd := Command(t.TempDir(), "true", nil, nil, nil)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +264,7 @@ func TestGracefulInterruptNoSigkill(t *testing.T) {
 	// landing between its fork and exec is caught by the trap handler the
 	// child inherited, then lost at exec, so sh sat waiting out the grace
 	// window and got SIGKILLed — a flake, mostly under -race.
-	cmd := Command(dir, "sh", []string{"-c", "sleep 60 & trap 'kill $! 2>/dev/null; exit 0' INT; touch ready; wait"}, nil)
+	cmd := Command(dir, "sh", []string{"-c", "sleep 60 & trap 'kill $! 2>/dev/null; exit 0' INT; touch ready; wait"}, nil, nil)
 	done := make(chan error, 1)
 	go func() {
 		_, err := Capture(cmd)
@@ -255,7 +299,7 @@ func TestStubbornChildSigkilled(t *testing.T) {
 	defer swapInterruptChan(injected)()
 
 	dir := t.TempDir()
-	cmd := Command(dir, "sh", []string{"-c", "trap '' INT; touch ready; sleep 60"}, nil)
+	cmd := Command(dir, "sh", []string{"-c", "trap '' INT; touch ready; sleep 60"}, nil, nil)
 	done := make(chan error, 1)
 	go func() {
 		_, err := Capture(cmd)

@@ -48,12 +48,29 @@ func defaultInterruptChan() (<-chan os.Signal, func()) {
 // this with Capture/Stream, which install the interrupt guard.
 //
 // The child's stderr goes to stderr, or to os.Stderr when stderr is nil.
-func Command(dir, bin string, args []string, stderr io.Writer) *exec.Cmd {
+//
+// env holds KEY=VALUE entries layered over the host's environment for this
+// child only, so concurrent calls can each carry their own variables (an API
+// key, say) without touching the process environment. An entry wins over the
+// host's value for the same key; empty env leaves the child on the host's.
+func Command(dir, bin string, args []string, stderr io.Writer, env []string) *exec.Cmd {
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
 	cmd.Stderr = StderrOr(stderr)
+	cmd.Env = EnvOver(os.Environ(), env)
 	cmd.SysProcAttr = detachedSysProcAttr()
 	return cmd
+}
+
+// EnvOver returns base with extra layered on top, for exec.Cmd.Env: nil when
+// extra is empty, which makes the child inherit the host's environment as is.
+// exec.Cmd keeps the last value of a duplicated key, so appending is enough
+// for extra to win.
+func EnvOver(base, extra []string) []string {
+	if len(extra) == 0 {
+		return nil
+	}
+	return append(append([]string(nil), base...), extra...)
 }
 
 // StderrOr returns w, or os.Stderr when w is nil.

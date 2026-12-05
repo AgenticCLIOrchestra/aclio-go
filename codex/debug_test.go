@@ -51,6 +51,21 @@ func TestDebugSettingsBlanksPrompt(t *testing.T) {
 	}
 }
 
+// TestDebugSettingsOmitsEnv — Env carries secrets such as API keys, so the
+// settings dump must never write it to disk.
+func TestDebugSettingsOmitsEnv(t *testing.T) {
+	dir := t.TempDir()
+	debugSettings(dir, "s", RunOpts{Name: "op", Env: []string{"OPENAI_API_KEY=sk-secret-value"}})
+
+	data, err := os.ReadFile(filepath.Join(dir, "s-op-settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte("sk-secret-value")) || bytes.Contains(data, []byte("OPENAI_API_KEY")) {
+		t.Errorf("settings dump leaked Env: %s", data)
+	}
+}
+
 // captureLog runs fn with a logger that writes to a fresh buffer under
 // prefix, and returns what was written. Each call gets its own writer, so
 // tests never touch the process-wide sink.

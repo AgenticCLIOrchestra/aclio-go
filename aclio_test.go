@@ -115,6 +115,25 @@ func TestStderrMapping(t *testing.T) {
 	}
 }
 
+// Env is a shared field too: it always comes from the Request.
+func TestEnvMapping(t *testing.T) {
+	reqEnv := []string{"ANTHROPIC_API_KEY=req"}
+	extraEnv := []string{"ANTHROPIC_API_KEY=extra"}
+
+	c := claudeOpts(Request{Provider: Claude, Env: reqEnv, ClaudeOpts: &claude.RunOpts{Env: extraEnv}})
+	if len(c.Env) != 1 || c.Env[0] != reqEnv[0] {
+		t.Errorf("claude: Env = %v, want %v from Request", c.Env, reqEnv)
+	}
+	x := codexOpts(Request{Provider: Codex, Env: reqEnv, CodexOpts: &codex.RunOpts{Env: extraEnv}})
+	if len(x.Env) != 1 || x.Env[0] != reqEnv[0] {
+		t.Errorf("codex: Env = %v, want %v from Request", x.Env, reqEnv)
+	}
+
+	if claudeOpts(Request{Provider: Claude}).Env != nil || codexOpts(Request{Provider: Codex}).Env != nil {
+		t.Error("an unset Request.Env must stay nil so the CLI inherits the host's environment")
+	}
+}
+
 // EventHandlerFactory is a shared field too: it always comes from the Request. Funcs
 // can't be compared, so each factory's handler answers with its own marker.
 func TestEventHandlerFactoryMapping(t *testing.T) {
