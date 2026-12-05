@@ -140,10 +140,10 @@ With `Stream: true`, every event the CLI emits is logged to the shared writer as
 
 | Line | Meaning |
 |---|---|
-| `[claude] [thinking] <text>` | Thinking block — trimmed, truncated to 200 chars |
-| `[claude] [text] <text>` | Assistant text — trimmed, truncated to 200 chars |
-| `[claude] [tool] [<Name>] <summary>` | Tool call. One-line summary (truncated to 150) for `Bash`/`Read`/`Edit`/`Write`/`Grep`/`Glob`; any other tool (or a known tool with empty input) falls back to its raw JSON input, truncated to 200 |
-| `[claude] [tool] [denied] <content>` | A rejected tool call — content trimmed and truncated to 200 |
+| `[claude] [thinking] <text>` | Thinking block — trimmed, truncated to 1000 characters |
+| `[claude] [text] <text>` | Assistant text — trimmed, truncated to 1000 characters |
+| `[claude] [tool] [<Name>] <summary>` | Tool call. Summary for `Bash`/`Read`/`Edit`/`Write`/`Grep`/`Glob` (the command, path or pattern, truncated to 2000 characters); any other tool (or a known tool with empty input) falls back to its raw JSON input, truncated to 2000 |
+| `[claude] [tool] [denied] <content>` | A rejected tool call — content trimmed and truncated to 1000 characters |
 | `[claude] [system] init` | The init handshake, collapsed to a marker |
 | `[claude] [system] <raw>` | Any other system subtype (e.g. `rate_limit_event`), passed through raw so nothing operationally interesting is dropped |
 | `[claude] [<type>]` / `[claude] [<type>] [<subtype>]` | An event type this library doesn't specially render |

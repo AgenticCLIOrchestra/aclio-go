@@ -162,11 +162,27 @@ func LogPrefix(provider, name string) string {
 	return "[" + provider + "] [" + name + "]"
 }
 
-// Truncate shortens s to max runes-ish (bytes) with an ellipsis, for log
-// lines that shouldn't dump full tool inputs or message bodies.
+// Log line limits: a tool call's input (a command, pattern, path, or raw
+// JSON) is kept whole up to MaxToolInput, so a reader sees what ran; a
+// message, thinking or error line up to MaxText.
+const (
+	MaxToolInput = 2000
+	MaxText      = 1000
+)
+
+// Truncate shortens s to at most max runes with an ellipsis, never splitting
+// a rune, for log lines that shouldn't dump huge tool inputs or message
+// bodies.
 func Truncate(s string, max int) string {
 	if len(s) <= max {
-		return s
+		return s // bytes ≥ runes: short enough either way
 	}
-	return s[:max] + "..."
+	runes := 0
+	for i := range s {
+		if runes == max {
+			return s[:i] + "..."
+		}
+		runes++
+	}
+	return s
 }
