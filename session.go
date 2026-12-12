@@ -40,8 +40,10 @@ type Session struct {
 // StartSession checks req and returns a session for it. req configures every
 // turn: Provider, Dir, Model, Name, Stream (implied for Claude), LogWriter,
 // Stderr, Env, EventHandlerFactory and the provider extras; ResumeID picks up an
-// existing conversation (and ClaudeOpts.ForkSession forks it). req.Prompt
-// must be empty — send prompts with Send.
+// existing conversation (and ClaudeOpts.ForkSession forks it), and
+// ResumeTotals gives its totals so far (the last Result's SessionTotals), so
+// that the first Claude turn's cost is its own. req.Prompt must be empty —
+// send prompts with Send.
 //
 // Nothing is launched until the first turn. With Claude, the structured
 // output schema is fixed for the whole session: req.JSONSchema if set,
@@ -117,6 +119,10 @@ func sendClaude[T any](s *Session, prompt string) (T, Result, error) {
 			opts := claudeOpts(s.req)
 			opts.Prompt = ""
 			opts.ResumeSessionID = s.id
+			// The CLI saves a session's totals only when it exits normally, so a
+			// process started after one died restores the same totals as the
+			// first: req.ResumeTotals, which claudeOpts has set.
+			//
 			// Fork the caller's conversation once, at the start; a restart
 			// resumes our own fork.
 			opts.ForkSession = opts.ForkSession && !s.started && s.id != ""
@@ -143,9 +149,7 @@ func sendClaude[T any](s *Session, prompt string) (T, Result, error) {
 		if err != nil {
 			return zero, Result{}, err
 		}
-		res := claudeResult(parsed)
-		res.CostUSD = parsed.TurnCostUSD
-		return v, res, nil
+		return v, claudeResult(parsed), nil
 	}
 }
 

@@ -95,3 +95,63 @@ func TestRunEventsWithoutStream(t *testing.T) {
 		t.Errorf("kinds = %q, want %q", kinds, want)
 	}
 }
+
+// A resumed run given the session's totals so far logs, and RunStructured
+// reports, its own figures, with the session's totals next to them.
+func TestRunResumeTotals(t *testing.T) {
+	fakeCLI(t, "claude",
+		`{"type":"result","session_id":"S","total_cost_usd":0.00543,"usage":{"input_tokens":30,"output_tokens":577,"cache_read_input_tokens":68260,"cache_creation_input_tokens":2700},"structured_output":{"n":1}}`,
+	)
+	prior := &Totals{CostUSD: 0.00511, InputTokens: 20, OutputTokens: 573, CacheReadTokens: 37914, CacheCreationTokens: 2600}
+	var log bytes.Buffer
+	v, parsed, err := RunStructured[struct {
+		N int `json:"n"`
+	}](t.TempDir(), RunOpts{
+		Prompt:          "hi",
+		ModelID:         Default,
+		Name:            "again",
+		JsonSchema:      `{"type":"object"}`,
+		ResumeSessionID: "S",
+		ResumeTotals:    prior,
+		LogWriter:       &log,
+	})
+	if err != nil || v.N != 1 {
+		t.Fatalf("v = %+v, err = %v", v, err)
+	}
+	wantOwn := Totals{CostUSD: 0.00032, InputTokens: 10, OutputTokens: 4, CacheReadTokens: 30346, CacheCreationTokens: 100}
+	if !sameTotals(parsed.OwnTotals, wantOwn) || !sameTotals(parsed.SessionTotals, reportedTotals(parsed)) {
+		t.Errorf("own = %+v, session = %+v", parsed.OwnTotals, parsed.SessionTotals)
+	}
+	if parsed.TurnCostUSD != parsed.OwnTotals.CostUSD || parsed.TotalCostUSD != 0.00543 || parsed.Usage.OutputTokens != 577 {
+		t.Errorf("TurnCostUSD = %v, the CLI's own figures changed: %+v", parsed.TurnCostUSD, parsed)
+	}
+	want := "[claude] [again] [cache] op=again in=10 out=4 cache_read=30346 cache_write=100 1h=0 5m=0 cost_usd=0.0003 " +
+		"session_in=30 session_out=577 session_cache_read=68260 session_cache_write=2700 session_cost_usd=0.0054\n"
+	if !strings.HasSuffix(log.String(), want) {
+		t.Errorf("log = %q, want it to end with %q", log.String(), want)
+	}
+}
+
+// Without ResumeSessionID, ResumeTotals is ignored.
+func TestRunResumeTotalsNeedResume(t *testing.T) {
+	fakeCLI(t, "claude",
+		`{"type":"result","session_id":"S","total_cost_usd":0.002,"usage":{"input_tokens":3,"output_tokens":4}}`,
+	)
+	var log bytes.Buffer
+	_, parsed, err := RunStructured[map[string]any](t.TempDir(), RunOpts{
+		Prompt:       "hi",
+		ModelID:      Default,
+		JsonSchema:   `{"type":"object"}`,
+		ResumeTotals: &Totals{CostUSD: 0.001, OutputTokens: 1},
+		LogWriter:    &log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.OwnTotals != reportedTotals(parsed) || parsed.SessionTotals != parsed.OwnTotals {
+		t.Errorf("own = %+v, session = %+v", parsed.OwnTotals, parsed.SessionTotals)
+	}
+	if !strings.HasSuffix(log.String(), "in=3 out=4 cache_read=0 cache_write=0 1h=0 5m=0 cost_usd=0.0020\n") {
+		t.Errorf("log = %q", log.String())
+	}
+}

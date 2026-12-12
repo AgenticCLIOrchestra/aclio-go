@@ -134,6 +134,35 @@ func TestEnvMapping(t *testing.T) {
 	}
 }
 
+// ResumeTotals is a shared field too: it always comes from the Request, and
+// only along with a ResumeID.
+func TestResumeTotalsMapping(t *testing.T) {
+	reqT, extraT := &Totals{CostUSD: 1}, &Totals{CostUSD: 2}
+
+	c := claudeOpts(Request{Provider: Claude, ResumeID: "s", ResumeTotals: reqT, ClaudeOpts: &claude.RunOpts{ResumeTotals: extraT}})
+	if c.ResumeTotals != reqT {
+		t.Error("claude: ResumeTotals not taken from Request")
+	}
+	if claudeOpts(Request{Provider: Claude, ResumeTotals: reqT}).ResumeTotals != nil {
+		t.Error("ResumeTotals without ResumeID must be ignored")
+	}
+}
+
+// The Result reports a Claude run's own figures, and the session's totals
+// for the next resume.
+func TestClaudeResultOwnFigures(t *testing.T) {
+	r := claudeResult(&claude.RunResult{
+		SessionID:     "s",
+		TotalCostUSD:  0.5,
+		Usage:         claude.Usage{InputTokens: 30, OutputTokens: 40, CacheReadInputTokens: 50},
+		OwnTotals:     Totals{CostUSD: 0.1, InputTokens: 3, OutputTokens: 4, CacheReadTokens: 5},
+		SessionTotals: Totals{CostUSD: 0.5, InputTokens: 30, OutputTokens: 40, CacheReadTokens: 50},
+	})
+	if r.CostUSD != 0.1 || r.InputTokens != 3 || r.OutputTokens != 4 || r.CachedTokens != 5 || r.SessionTotals.CostUSD != 0.5 || r.SessionTotals.OutputTokens != 40 {
+		t.Errorf("result = %+v", r)
+	}
+}
+
 // EventHandlerFactory is a shared field too: it always comes from the Request. Funcs
 // can't be compared, so each factory's handler answers with its own marker.
 func TestEventHandlerFactoryMapping(t *testing.T) {

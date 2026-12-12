@@ -178,3 +178,43 @@ func TestStartRejectsPrompt(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+// A session resuming one with ResumeTotals seeds its totals from them: the
+// first turn's cost is its own, and the session's token totals add up the
+// turns' usage, which in stream-json input mode covers only the turn.
+func TestSessionResumeTotals(t *testing.T) {
+	fakeSessionCLI(t)
+	var log bytes.Buffer
+	s, err := Start(t.TempDir(), RunOpts{
+		ModelID:         Default,
+		Name:            "sess",
+		LogWriter:       &log,
+		JsonSchema:      `{"type":"object"}`,
+		ResumeSessionID: "s1",
+		ResumeTotals:    &Totals{CostUSD: 0.004, InputTokens: 100, OutputTokens: 50},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = Close(s) })
+
+	want := []struct{ own, session Totals }{
+		{Totals{CostUSD: 0.006, InputTokens: 10, OutputTokens: 5}, Totals{CostUSD: 0.01, InputTokens: 110, OutputTokens: 55}},
+		{Totals{CostUSD: 0.01, InputTokens: 10, OutputTokens: 5}, Totals{CostUSD: 0.02, InputTokens: 120, OutputTokens: 60}},
+	}
+	for i, w := range want {
+		_, parsed, err := SendStructured[counted](s, "go")
+		if err != nil {
+			t.Fatalf("turn %d: %v", i+1, err)
+		}
+		if !sameTotals(parsed.OwnTotals, w.own) || !sameTotals(parsed.SessionTotals, w.session) {
+			t.Errorf("turn %d: own = %+v, session = %+v; want %+v, %+v", i+1, parsed.OwnTotals, parsed.SessionTotals, w.own, w.session)
+		}
+		if parsed.TurnCostUSD != parsed.OwnTotals.CostUSD {
+			t.Errorf("turn %d: TurnCostUSD = %v", i+1, parsed.TurnCostUSD)
+		}
+	}
+	if !strings.Contains(log.String(), "in=10 out=5 cache_read=0 cache_write=0 1h=0 5m=0 cost_usd=0.0060 session_in=110 session_out=55 session_cache_read=0 session_cache_write=0 session_cost_usd=0.0100\n") {
+		t.Errorf("first turn's cache line lacks its own and the session's figures:\n%s", log.String())
+	}
+}

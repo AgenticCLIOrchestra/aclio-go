@@ -43,7 +43,16 @@ res, err := aclio.Run(aclio.Request{
     Prompt:   "Summarize the open TODOs in this repo.",
     Stream:   true,
 })
-// res.Text, res.SessionID, res.CostUSD, res.InputTokens, res.OutputTokens
+// res.Text, res.SessionID, res.CostUSD, res.InputTokens, res.OutputTokens, res.SessionTotals
+```
+
+Resuming a Claude session (`ResumeID`) reports the session's running cost and token counts, the earlier runs included: since Claude Code 2.1.277 the CLI restores a resumed (or forked) session's totals. To get the run's own figures, pass the previous result's `SessionTotals` as `Request.ResumeTotals`; `res.CostUSD` and the token counts are then this run's own, and `res.SessionTotals` is what to pass to the next resume:
+
+```go
+totals := res.SessionTotals
+next, err := aclio.Run(aclio.Request{Provider: aclio.Claude, Dir: "/abs/workdir", Prompt: "Go on.",
+    ResumeID: res.SessionID, ResumeTotals: &totals})
+// next.CostUSD is this run's own, so it adds up across resumes
 ```
 
 Structured output — the schema is generated from your result type and decoded back for you, regardless of provider:
@@ -62,7 +71,7 @@ triage, res, err := aclio.RunStructured[Triage](aclio.Request{
 })
 ```
 
-The `Request` common fields (`Prompt`, `Model`, `ResumeID`, `Name`, `Stream`, `JSONSchema`) map to each provider's equivalent. Provider-only knobs ride along without leaving this layer via `Request.ClaudeOpts` / `Request.CodexOpts` (only their *non-shared* fields are consulted — e.g. Claude `AllowedTools` / `DisallowedTools`, Codex `Sandbox`). `aclio.SetLogWriter(w)` redirects logging for every provider at once; `Request.LogWriter` (or `RunOpts.LogWriter` in the provider packages) sends one call's lines to its own writer instead, so concurrent calls don't have to share a sink. `SetLogWriter` is safe to call while runs are in flight. The CLI's own stderr (its warnings and errors) goes to `os.Stderr` unless `Request.Stderr` (or `RunOpts.Stderr`) sends it elsewhere. `Request.Env` (or `RunOpts.Env`) adds `KEY=VALUE` entries to one call's CLI environment, over the host's, so concurrent calls can each carry their own API key without touching the process environment; it is never written to the debug dumps. To change what gets logged rather than where, use an event handler; see [stream](#stream).
+The `Request` common fields (`Prompt`, `Model`, `ResumeID` and `ResumeTotals`, `Name`, `Stream`, `JSONSchema`) map to each provider's equivalent. Provider-only knobs ride along without leaving this layer via `Request.ClaudeOpts` / `Request.CodexOpts` (only their *non-shared* fields are consulted — e.g. Claude `AllowedTools` / `DisallowedTools`, Codex `Sandbox`). `aclio.SetLogWriter(w)` redirects logging for every provider at once; `Request.LogWriter` (or `RunOpts.LogWriter` in the provider packages) sends one call's lines to its own writer instead, so concurrent calls don't have to share a sink. `SetLogWriter` is safe to call while runs are in flight. The CLI's own stderr (its warnings and errors) goes to `os.Stderr` unless `Request.Stderr` (or `RunOpts.Stderr`) sends it elsewhere. `Request.Env` (or `RunOpts.Env`) adds `KEY=VALUE` entries to one call's CLI environment, over the host's, so concurrent calls can each carry their own API key without touching the process environment; it is never written to the debug dumps. To change what gets logged rather than where, use an event handler; see [stream](#stream).
 
 ### Sessions
 
@@ -77,9 +86,9 @@ triage, res, err := aclio.SendStructured[Triage](s, "Now triage it.")
 // res.CostUSD and the token counts are this turn's own, so they add up across turns
 ```
 
-The `Request` configures every turn; its `Prompt` must be empty, since prompts go to `Send`. `ResumeID` picks up an existing conversation (`ClaudeOpts.ForkSession` forks it), and `aclio.SessionID(s)` gives the conversation's id so far, for a later `ResumeID`. Nothing is launched until the first turn.
+The `Request` configures every turn; its `Prompt` must be empty, since prompts go to `Send`. `ResumeID` picks up an existing conversation (`ClaudeOpts.ForkSession` forks it), with `ResumeTotals` its totals so far so that the first Claude turn's cost is its own, and `aclio.SessionID(s)` gives the conversation's id so far, for a later `ResumeID`. Nothing is launched until the first turn.
 
-- **Claude:** the session is one long-lived `claude` process spoken to over stream-json, so later turns skip the process start and transcript reload a resumed `Run` pays. The structured output schema is fixed for the whole session: `Request.JSONSchema` if set, otherwise the one the first `SendStructured` generates from its type. If the process dies, the next turn starts a new one resuming the conversation, and a turn the death cut short is sent once more. `aclio.Interrupt(s)` stops the turn in flight without a signal, from any goroutine.
+- **Claude:** the session is one long-lived `claude` process spoken to over stream-json, so later turns skip the process start and transcript reload a resumed `Run` pays. The structured output schema is fixed for the whole session: `Request.JSONSchema` if set, otherwise the one the first `SendStructured` generates from its type. If the process dies, the next turn starts a new one resuming the conversation, and a turn the death cut short is sent once more. Since the CLI saves a session's totals only when it exits normally, the new process restores the same totals as the first, so turn costs stay each turn's own. `aclio.Interrupt(s)` stops the turn in flight without a signal, from any goroutine.
 - **Codex:** every turn is a `Run` resuming the previous turn's thread, so a session behaves exactly like chained `Run`s. `Interrupt` returns an error, since Codex can only stop a turn by ending its process.
 
 After `CloseSession` (which waits for a turn in flight), `Send` returns an error wrapping `aclio.ErrSessionEnded`.
@@ -105,6 +114,8 @@ result, err := claude.ParseResult(out)
 // result.SessionID, result.Result, result.TotalCostUSD, result.Usage, ...
 ```
 
+`TotalCostUSD` and `Usage` are the CLI's figures as it reports them, which for a resumed (or forked) session are the session's running totals (since Claude Code 2.1.277). Set `RunOpts.ResumeTotals` to the previous result's `SessionTotals` and the `[cache]` line shows the run's own figures, with the session's next to them; `RunStructured` then reports them as `result.OwnTotals` (and `result.TurnCostUSD`), with `result.SessionTotals` for the next resume. After `Run` and `ParseResult`, `claude.SplitTotals(result, opts.ResumeTotals)` works them out.
+
 Structured output with the schema generated from your struct's `json` tags:
 
 ```go
@@ -125,10 +136,10 @@ defer claude.Close(s)
 
 out, err := claude.Send(s, "Read the failing test.")                     // the turn's result line, as Run returns
 triage, result, err := claude.SendStructured[Triage](s, "Now triage it.") // schema: RunOpts.JsonSchema given to Start
-// result.TurnCostUSD is this turn's cost; result.TotalCostUSD is the session's running total
+// result.TurnCostUSD (result.OwnTotals) is this turn's own; result.TotalCostUSD is the session's running total
 ```
 
-`opts` configures the whole session as it would one `Run` (model, `JsonSchema` for every turn, tools, system prompt file, `MaxTurns` per turn, `ResumeSessionID` / `ForkSession`, and the log writer, stderr, event handler factory and `TempDir` used by each turn); `Prompt` must be empty and `Stream` is implied. Each turn is logged and dumped like one `Run`: a `[start]` line, the stream events, a `[cache]` line with the turn's own cost, and debug files under its own stamp. One turn runs at a time: a concurrent `Send` returns `claude.ErrSessionBusy`. A turn the CLI reports as failed is an error, with the CLI's detail from `RunResult.Errors`; `RunResult.TerminalReason` says how a turn ended.
+`opts` configures the whole session as it would one `Run` (model, `JsonSchema` for every turn, tools, system prompt file, `MaxTurns` per turn, `ResumeSessionID` / `ForkSession`, `ResumeTotals` to seed the session's totals, and the log writer, stderr, event handler factory and `TempDir` used by each turn); `Prompt` must be empty and `Stream` is implied. Each turn is logged and dumped like one `Run`: a `[start]` line, the stream events, a `[cache]` line with the turn's own figures (and the session's totals, from the second turn or when resuming with `ResumeTotals`), and debug files under its own stamp. One turn runs at a time: a concurrent `Send` returns `claude.ErrSessionBusy`. A turn the CLI reports as failed is an error, with the CLI's detail from `RunResult.Errors`; `RunResult.TerminalReason` says how a turn ended.
 
 `claude.Interrupt(s)` asks the CLI to stop the turn in flight (safe from another goroutine); the interrupted `Send` returns an error wrapping `ErrInterrupted` and the session stays usable. `claude.SessionID(s)` is the conversation's id, for `ResumeSessionID`. Once the process is gone (it exited, was killed, or `Close` ran), `Send` returns an error wrapping `claude.ErrSessionEnded`; to carry on, `Start` a new session resuming `SessionID(s)`. `Close` closes the CLI's stdin so it finishes a turn in flight and exits, escalating to SIGINT and then SIGKILL if it takes too long.
 
@@ -147,7 +158,7 @@ With `Stream: true`, every event the CLI emits is logged to the shared writer as
 | `[claude] [system] init` | The init handshake, collapsed to a marker |
 | `[claude] [system] <raw>` | Any other system subtype (e.g. `rate_limit_event`), passed through raw so nothing operationally interesting is dropped |
 | `[claude] [<type>]` / `[claude] [<type>] [<subtype>]` | An event type this library doesn't specially render |
-| `[claude] [cache] op=… in=… out=… cache_read=… cost_usd=…` | Per-run metrics line (both stream and non-stream modes) |
+| `[claude] [cache] op=… in=… out=… cache_read=… cost_usd=…` | Per-run metrics line (both stream and non-stream modes): the run's own figures, followed by `session_in=… session_out=… session_cache_read=… session_cache_write=… session_cost_usd=…` when the session's totals differ from them (a resume with `ResumeTotals`, a session's later turns). A resumed run without `ResumeTotals` shows the session's running totals |
 
 Malformed lines are skipped silently. This is the human-facing stream; if you need machine-readable events, consume `--output-format stream-json` directly.
 

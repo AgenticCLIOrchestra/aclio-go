@@ -52,10 +52,10 @@ type Session struct {
 	seq       atomic.Uint64
 	sessionID atomic.Pointer[string]
 
-	// totalCost is the CLI's running total_cost_usd as of the last result:
-	// the CLI reports the session's cumulative cost, not the turn's. Guarded
-	// by send.
-	totalCost float64
+	// totals is the session's running totals as of the last result (seeded
+	// from RunOpts.ResumeTotals): the CLI reports the session's cumulative
+	// cost, not the turn's, while its usage is the turn's. Guarded by send.
+	totals Totals
 }
 
 type controlReply struct {
@@ -101,6 +101,9 @@ func Start(absDir string, opts RunOpts) (*Session, error) {
 	if opts.ResumeSessionID != "" && !opts.ForkSession {
 		id := opts.ResumeSessionID
 		s.sessionID.Store(&id)
+	}
+	if t := resumeTotals(opts); t != nil {
+		s.totals = *t
 	}
 	go dispatch(s)
 	return s, nil
@@ -184,8 +187,11 @@ func writeJSON(s *Session, v any) error {
 // own stamp, all through a handler from the session's factory, called once
 // per turn.
 //
-// The CLI's total_cost_usd is the session's running total; Send logs the
-// turn's share, and SendStructured reports it as RunResult.TurnCostUSD.
+// The CLI's total_cost_usd is the session's running total (since Claude Code
+// 2.1.277 including what a resumed session had cost before; pass that as
+// RunOpts.ResumeTotals to Start); Send logs the turn's share, and
+// SendStructured reports it as RunResult.TurnCostUSD, with the turn's own
+// figures in OwnTotals and the session's running totals in SessionTotals.
 //
 // If SIGINT/SIGTERM arrives during the turn, Send asks the CLI to stop the
 // turn, and returns an error wrapping ErrInterrupted once it has: the session
@@ -236,16 +242,15 @@ func send(s *Session, prompt string) (string, *RunResult, error) {
 		debugOut(opts.TempDir, stamp, opts.Name, out)
 		if p, perr := ParseResult(out); perr == nil {
 			parsed = p
-			parsed.TurnCostUSD = parsed.TotalCostUSD - s.totalCost
-			if parsed.TotalCostUSD > 0 {
-				s.totalCost = parsed.TotalCostUSD
-			}
+			parsed.OwnTotals, parsed.SessionTotals = splitTurnTotals(parsed, s.totals)
+			parsed.TurnCostUSD = parsed.OwnTotals.CostUSD
+			s.totals = parsed.SessionTotals
 			if parsed.SessionID != "" {
 				id := parsed.SessionID
 				s.sessionID.Store(&id)
 			}
 			if err == nil {
-				logUsage(logger, opts.Name, parsed, parsed.TurnCostUSD)
+				logUsage(logger, opts.Name, parsed)
 				err = resultErr(parsed)
 			}
 		} else if err == nil {

@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0] - 2026-12-12
+
+### Added
+- Run figures for resumed Claude sessions: since Claude Code 2.1.277, a run resuming (or forking) a session reports the session's running cost and token counts, the earlier runs included, so `aclio.Result.CostUSD`, the token counts and the `[cache]` line counted each earlier run again on every resume. Pass the resumed session's totals so far as `Request.ResumeTotals` (also `claude.RunOpts.ResumeTotals`), taken from the previous result's new `Result.SessionTotals` (`claude.RunResult.SessionTotals`), and `aclio.Run` / `aclio.RunStructured` / `claude.RunStructured` report the run's own figures (`claude.RunResult.OwnTotals`), with the session's totals for the next resume. New type `claude.Totals` (aliased as `aclio.Totals`) and function `claude.SplitTotals`, which works the figures out after `claude.Run` and `claude.ParseResult`. A reported figure below the given one (an older CLI, or a process that died before saving its totals) counts as the run's own, never as a negative difference. Ignored without a resume id, and by Codex. Without them, a resumed run's figures are still the session's running totals, as the CLI reports them
+- Sessions take them too: `claude.Start` seeds the session's totals from `RunOpts.ResumeTotals`, and `aclio.StartSession` from `Request.ResumeTotals`, so the first turn after a resume costs its own share, not the session's whole earlier spend. When an `aclio` session's process dies, the new one gets the same totals, since the CLI saves a session's totals only when it exits normally
+
+### Changed
+- The `[cache]` line shows the run's or turn's own figures, followed by `session_in=… session_out=… session_cache_read=… session_cache_write=… session_cost_usd=…` when the session's totals differ from them (a resume with `ResumeTotals`, a session's later turns)
+- `claude.RunResult.TurnCostUSD` is now set for a `Run`'s result too (by `ParseResult`, `ParseStructured` and `RunStructured`), as the run's own cost; it was zero, and its doc comment wrongly said `TotalCostUSD` was already the one call's cost. `TotalCostUSD` and `Usage` stay as the CLI reports them
+
 ## [0.14.1] - 2026-12-05
 
 ### Changed
@@ -155,6 +165,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.15.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.12.0...v0.13.0
