@@ -67,8 +67,8 @@ func TestSplitTotalsWithoutPrior(t *testing.T) {
 	}
 }
 
-// A reported figure below the prior one (an older CLI starting resumed totals
-// at zero, or a process that died before saving them) is the run's own, never
+// Any reported figure below the prior one (an older CLI starting resumed totals
+// at zero, or a process that died before saving them) makes all reported figures the run's own, never
 // a negative difference.
 func TestSplitTotalsBelowPrior(t *testing.T) {
 	r, err := ParseResult(`{"type":"result","total_cost_usd":0.001,"usage":{"input_tokens":5,"output_tokens":4,"cache_read_input_tokens":100}}`)
@@ -77,8 +77,8 @@ func TestSplitTotalsBelowPrior(t *testing.T) {
 	}
 	prior := &Totals{CostUSD: 0.005, InputTokens: 2, OutputTokens: 500, CacheReadTokens: 50}
 	own, session := SplitTotals(r, prior)
-	wantOwn := Totals{CostUSD: 0.001, InputTokens: 3, OutputTokens: 4, CacheReadTokens: 50}
-	wantSession := Totals{CostUSD: 0.006, InputTokens: 5, OutputTokens: 504, CacheReadTokens: 100}
+	wantOwn := Totals{CostUSD: 0.001, InputTokens: 5, OutputTokens: 4, CacheReadTokens: 100}
+	wantSession := Totals{CostUSD: 0.006, InputTokens: 7, OutputTokens: 504, CacheReadTokens: 150}
 	if !sameTotals(own, wantOwn) || !sameTotals(session, wantSession) {
 		t.Errorf("own = %+v, session = %+v; want %+v, %+v", own, session, wantOwn, wantSession)
 	}

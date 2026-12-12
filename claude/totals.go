@@ -34,23 +34,40 @@ func reportedTotals(r *RunResult) Totals {
 //
 // With prior nil, both are the figures r reports: a new session's are the
 // run's own, a resumed or forked one's are the session's running totals.
-// Otherwise each own figure is the reported one less prior's, and the session
-// totals are the reported ones. A reported figure below prior's (a CLI older
-// than 2.1.277, which starts a resumed session's totals at zero, or a
-// previous process that died before saving its totals) is taken as the run's
-// own, and the session total as prior's plus it, never as a negative
-// difference.
+// Otherwise, if every reported figure is at least prior's, the CLI restored
+// the session's totals: each own figure is the reported one less prior's, and
+// the session totals are the reported ones. If any reported figure is below
+// prior's, the CLI is taken not to have restored them (a CLI older than
+// 2.1.277, which starts a resumed session's totals at zero, or a previous
+// process that died before saving its totals): the reported figures are the
+// run's own and the session totals are prior's plus them. This is a best
+// effort: an older CLI's run that reports every figure at or above prior's
+// can't be told apart from a restored one.
 func SplitTotals(r *RunResult, prior *Totals) (own, session Totals) {
 	reported := reportedTotals(r)
 	if prior == nil {
 		return reported, reported
 	}
-	own.CostUSD, session.CostUSD = split(reported.CostUSD, prior.CostUSD)
-	own.InputTokens, session.InputTokens = split(reported.InputTokens, prior.InputTokens)
-	own.OutputTokens, session.OutputTokens = split(reported.OutputTokens, prior.OutputTokens)
-	own.CacheReadTokens, session.CacheReadTokens = split(reported.CacheReadTokens, prior.CacheReadTokens)
-	own.CacheCreationTokens, session.CacheCreationTokens = split(reported.CacheCreationTokens, prior.CacheCreationTokens)
-	return own, session
+	if reported.CostUSD < prior.CostUSD ||
+		reported.InputTokens < prior.InputTokens ||
+		reported.OutputTokens < prior.OutputTokens ||
+		reported.CacheReadTokens < prior.CacheReadTokens ||
+		reported.CacheCreationTokens < prior.CacheCreationTokens {
+		return reported, Totals{
+			CostUSD:             prior.CostUSD + reported.CostUSD,
+			InputTokens:         prior.InputTokens + reported.InputTokens,
+			OutputTokens:        prior.OutputTokens + reported.OutputTokens,
+			CacheReadTokens:     prior.CacheReadTokens + reported.CacheReadTokens,
+			CacheCreationTokens: prior.CacheCreationTokens + reported.CacheCreationTokens,
+		}
+	}
+	return Totals{
+		CostUSD:             reported.CostUSD - prior.CostUSD,
+		InputTokens:         reported.InputTokens - prior.InputTokens,
+		OutputTokens:        reported.OutputTokens - prior.OutputTokens,
+		CacheReadTokens:     reported.CacheReadTokens - prior.CacheReadTokens,
+		CacheCreationTokens: reported.CacheCreationTokens - prior.CacheCreationTokens,
+	}, reported
 }
 
 // splitTurnTotals splits the figures of a session turn's result r, given
