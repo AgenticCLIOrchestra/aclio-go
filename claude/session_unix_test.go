@@ -44,7 +44,7 @@ while IFS= read -r line; do
       n=$((n+1))
       printf '{"type":"system","subtype":"init"}\n'
       printf '{"type":"assistant","message":{"content":[{"type":"text","text":"turn %d"}]}}\n' "$n"
-      printf '{"type":"result","subtype":"success","session_id":"s1","total_cost_usd":0.0%d,"usage":{"input_tokens":10,"output_tokens":5},"structured_output":{"n":%d}}\n' "$n" "$n" ;;
+      printf '{"type":"result","subtype":"success","session_id":"s1","total_cost_usd":0.0%d,"usage":{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":30,"cache_creation":{"ephemeral_1h_input_tokens":20,"ephemeral_5m_input_tokens":10}},"structured_output":{"n":%d}}\n' "$n" "$n" ;;
   esac
 done
 `
@@ -191,7 +191,7 @@ func TestSessionResumeTotals(t *testing.T) {
 		LogWriter:       &log,
 		JsonSchema:      `{"type":"object"}`,
 		ResumeSessionID: "s1",
-		ResumeTotals:    &Totals{CostUSD: 0.004, InputTokens: 100, OutputTokens: 50},
+		ResumeTotals:    &Totals{CostUSD: 0.004, InputTokens: 100, OutputTokens: 50, CacheCreationTokens: 300, CacheCreation1hTokens: 200, CacheCreation5mTokens: 100},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -199,8 +199,8 @@ func TestSessionResumeTotals(t *testing.T) {
 	t.Cleanup(func() { _ = Close(s) })
 
 	want := []struct{ own, session Totals }{
-		{Totals{CostUSD: 0.006, InputTokens: 10, OutputTokens: 5}, Totals{CostUSD: 0.01, InputTokens: 110, OutputTokens: 55}},
-		{Totals{CostUSD: 0.01, InputTokens: 10, OutputTokens: 5}, Totals{CostUSD: 0.02, InputTokens: 120, OutputTokens: 60}},
+		{Totals{CostUSD: 0.006, InputTokens: 10, OutputTokens: 5, CacheCreationTokens: 30, CacheCreation1hTokens: 20, CacheCreation5mTokens: 10}, Totals{CostUSD: 0.01, InputTokens: 110, OutputTokens: 55, CacheCreationTokens: 330, CacheCreation1hTokens: 220, CacheCreation5mTokens: 110}},
+		{Totals{CostUSD: 0.01, InputTokens: 10, OutputTokens: 5, CacheCreationTokens: 30, CacheCreation1hTokens: 20, CacheCreation5mTokens: 10}, Totals{CostUSD: 0.02, InputTokens: 120, OutputTokens: 60, CacheCreationTokens: 360, CacheCreation1hTokens: 240, CacheCreation5mTokens: 120}},
 	}
 	for i, w := range want {
 		_, parsed, err := SendStructured[counted](s, "go")
@@ -214,7 +214,7 @@ func TestSessionResumeTotals(t *testing.T) {
 			t.Errorf("turn %d: TurnCostUSD = %v", i+1, parsed.TurnCostUSD)
 		}
 	}
-	if !strings.Contains(log.String(), "in=10 out=5 cache_read=0 cache_write=0 1h=0 5m=0 cost_usd=0.0060 session_in=110 session_out=55 session_cache_read=0 session_cache_write=0 session_cost_usd=0.0100\n") {
+	if !strings.Contains(log.String(), "in=10 out=5 cache_read=0 cache_write=30 1h=20 5m=10 cost_usd=0.0060 session_in=110 session_out=55 session_cache_read=0 session_cache_write=330 session_1h=220 session_5m=110 session_cost_usd=0.0100\n") {
 		t.Errorf("first turn's cache line lacks its own and the session's figures:\n%s", log.String())
 	}
 }

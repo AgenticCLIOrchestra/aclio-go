@@ -154,11 +154,15 @@ func TestClaudeResultOwnFigures(t *testing.T) {
 	r := claudeResult(&claude.RunResult{
 		SessionID:     "s",
 		TotalCostUSD:  0.5,
-		Usage:         claude.Usage{InputTokens: 30, OutputTokens: 40, CacheReadInputTokens: 50},
-		OwnTotals:     Totals{CostUSD: 0.1, InputTokens: 3, OutputTokens: 4, CacheReadTokens: 5},
-		SessionTotals: Totals{CostUSD: 0.5, InputTokens: 30, OutputTokens: 40, CacheReadTokens: 50},
+		Usage:         claude.Usage{InputTokens: 30, OutputTokens: 40, CacheReadInputTokens: 50, CacheCreationInputTokens: 60, CacheCreation: claude.CacheCreation{Ephemeral1hInputTokens: 40, Ephemeral5mInputTokens: 20}},
+		OwnTotals:     Totals{CostUSD: 0.1, InputTokens: 3, OutputTokens: 4, CacheReadTokens: 5, CacheCreationTokens: 6, CacheCreation1hTokens: 4, CacheCreation5mTokens: 2},
+		SessionTotals: Totals{CostUSD: 0.5, InputTokens: 30, OutputTokens: 40, CacheReadTokens: 50, CacheCreationTokens: 60, CacheCreation1hTokens: 40, CacheCreation5mTokens: 20},
 	})
 	if r.CostUSD != 0.1 || r.InputTokens != 3 || r.OutputTokens != 4 || r.CachedTokens != 5 || r.SessionTotals.CostUSD != 0.5 || r.SessionTotals.OutputTokens != 40 {
+		t.Errorf("result = %+v", r)
+	}
+	if r.CacheCreationTokens != 6 || r.CacheCreation1hTokens != 4 || r.CacheCreation5mTokens != 2 ||
+		r.SessionTotals.CacheCreation1hTokens != 40 || r.SessionTotals.CacheCreation5mTokens != 20 {
 		t.Errorf("result = %+v", r)
 	}
 }

@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-12
+
+### Added
+- Cache writes by lifetime in the typed totals: `claude.Totals` (and so `aclio.Totals`) has `CacheCreation1hTokens` and `CacheCreation5mTokens`, the 1-hour and 5-minute split of `CacheCreationTokens` from the CLI's `usage.cache_creation`. `SplitTotals` splits them like the other figures, and they join its check for a reported figure below the given one; a session adds them up turn by turn. A `ResumeTotals` with cache writes but no split (saved before this version) leaves the run's own split as the session's whole one, a best effort; a prior saved from a CLI older than 2.1.152, which reported cache writes as 0 when the API gave them only in the split, can make the own split exceed the own cache writes
+- `aclio.Result.CacheCreationTokens`, `CacheCreation1hTokens` and `CacheCreation5mTokens`: a Claude run's (or session turn's) own prompt-cache writes and their 1-hour and 5-minute split, from `OwnTotals`; 1-hour writes cost more. Zero for Codex
+
+### Changed
+- The `[cache]` line's `1h=` and `5m=` are the run's or turn's own, like `cache_write`, which they add up to; they were the CLI's raw split, the session's running totals on a resumed run. When the session's totals differ, `session_1h=` and `session_5m=` follow `session_cache_write=`. `claude.Usage.CacheCreation` stays as the CLI prints it
+
 ## [0.15.0] - 2026-12-12
 
 ### Added
@@ -165,6 +174,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.16.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.13.0...v0.14.0

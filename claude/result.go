@@ -47,6 +47,10 @@ type RunResult struct {
 // Usage mirrors the relevant fields from the CLI's `usage` block in the
 // `result` event. The CLI populates `cache_creation` with the per-TTL-tier
 // split so we can see whether the prompt prefix landed in the 1h or 5m tier.
+// Like TotalCostUSD, it is kept exactly as the CLI prints it: for a resumed
+// or forked Run, the session's running totals, CacheCreation included (see
+// Totals); for a session turn, the turn's own. OwnTotals and SessionTotals
+// carry the figures split into the run's own and the session's.
 type Usage struct {
 	InputTokens              int           `json:"input_tokens"`
 	OutputTokens             int           `json:"output_tokens"`

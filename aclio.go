@@ -144,7 +144,15 @@ type Result struct {
 	CostUSD      float64
 	InputTokens  int
 	OutputTokens int
+	// CachedTokens is the tokens read from the prompt cache.
 	CachedTokens int
+	// CacheCreationTokens is the tokens written to the prompt cache, split by
+	// cache lifetime into CacheCreation1hTokens (1 hour) and
+	// CacheCreation5mTokens (5 minutes); 1-hour writes cost more. Zero for
+	// Codex.
+	CacheCreationTokens   int
+	CacheCreation1hTokens int
+	CacheCreation5mTokens int
 	// SessionTotals is the Claude session's running totals as of this run,
 	// the earlier runs included, as the CLI keeps them: pass it as
 	// Request.ResumeTotals when resuming the session. Zero for Codex.
@@ -281,14 +289,17 @@ func resumeTotals(req Request) *Totals {
 // claudeResult reports r's own figures (OwnTotals) as the run's.
 func claudeResult(r *claude.RunResult) Result {
 	return Result{
-		Provider:      Claude,
-		Text:          r.Result,
-		SessionID:     r.SessionID,
-		CostUSD:       r.OwnTotals.CostUSD,
-		InputTokens:   r.OwnTotals.InputTokens,
-		OutputTokens:  r.OwnTotals.OutputTokens,
-		CachedTokens:  r.OwnTotals.CacheReadTokens,
-		SessionTotals: r.SessionTotals,
+		Provider:              Claude,
+		Text:                  r.Result,
+		SessionID:             r.SessionID,
+		CostUSD:               r.OwnTotals.CostUSD,
+		InputTokens:           r.OwnTotals.InputTokens,
+		OutputTokens:          r.OwnTotals.OutputTokens,
+		CachedTokens:          r.OwnTotals.CacheReadTokens,
+		CacheCreationTokens:   r.OwnTotals.CacheCreationTokens,
+		CacheCreation1hTokens: r.OwnTotals.CacheCreation1hTokens,
+		CacheCreation5mTokens: r.OwnTotals.CacheCreation5mTokens,
+		SessionTotals:         r.SessionTotals,
 	}
 }
 

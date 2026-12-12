@@ -15,16 +15,23 @@ type Totals struct {
 	OutputTokens        int
 	CacheReadTokens     int
 	CacheCreationTokens int
+	// CacheCreation1hTokens and CacheCreation5mTokens split
+	// CacheCreationTokens by cache lifetime, 1 hour and 5 minutes, from the
+	// CLI's usage.cache_creation; 1-hour writes cost more.
+	CacheCreation1hTokens int
+	CacheCreation5mTokens int
 }
 
 // reportedTotals is the figures r reports, as the CLI printed them.
 func reportedTotals(r *RunResult) Totals {
 	return Totals{
-		CostUSD:             r.TotalCostUSD,
-		InputTokens:         r.Usage.InputTokens,
-		OutputTokens:        r.Usage.OutputTokens,
-		CacheReadTokens:     r.Usage.CacheReadInputTokens,
-		CacheCreationTokens: r.Usage.CacheCreationInputTokens,
+		CostUSD:               r.TotalCostUSD,
+		InputTokens:           r.Usage.InputTokens,
+		OutputTokens:          r.Usage.OutputTokens,
+		CacheReadTokens:       r.Usage.CacheReadInputTokens,
+		CacheCreationTokens:   r.Usage.CacheCreationInputTokens,
+		CacheCreation1hTokens: r.Usage.CacheCreation.Ephemeral1hInputTokens,
+		CacheCreation5mTokens: r.Usage.CacheCreation.Ephemeral5mInputTokens,
 	}
 }
 
@@ -42,7 +49,13 @@ func reportedTotals(r *RunResult) Totals {
 // process that died before saving its totals): the reported figures are the
 // run's own and the session totals are prior's plus them. This is a best
 // effort: an older CLI's run that reports every figure at or above prior's
-// can't be told apart from a restored one.
+// can't be told apart from a restored one. Likewise, a prior with
+// CacheCreationTokens but no 1h/5m split (saved before Totals had one) makes
+// the run's own split the session's whole one: the own 1h and 5m figures add
+// up to the own CacheCreationTokens only when prior's do. A prior saved from a
+// CLI older than 2.1.152 breaks the sum the other way: that CLI reported
+// cache_creation_input_tokens as 0 when the API gave cache writes only in the
+// nested split, so the own split can exceed the own CacheCreationTokens.
 func SplitTotals(r *RunResult, prior *Totals) (own, session Totals) {
 	reported := reportedTotals(r)
 	if prior == nil {
@@ -52,21 +65,27 @@ func SplitTotals(r *RunResult, prior *Totals) (own, session Totals) {
 		reported.InputTokens < prior.InputTokens ||
 		reported.OutputTokens < prior.OutputTokens ||
 		reported.CacheReadTokens < prior.CacheReadTokens ||
-		reported.CacheCreationTokens < prior.CacheCreationTokens {
+		reported.CacheCreationTokens < prior.CacheCreationTokens ||
+		reported.CacheCreation1hTokens < prior.CacheCreation1hTokens ||
+		reported.CacheCreation5mTokens < prior.CacheCreation5mTokens {
 		return reported, Totals{
-			CostUSD:             prior.CostUSD + reported.CostUSD,
-			InputTokens:         prior.InputTokens + reported.InputTokens,
-			OutputTokens:        prior.OutputTokens + reported.OutputTokens,
-			CacheReadTokens:     prior.CacheReadTokens + reported.CacheReadTokens,
-			CacheCreationTokens: prior.CacheCreationTokens + reported.CacheCreationTokens,
+			CostUSD:               prior.CostUSD + reported.CostUSD,
+			InputTokens:           prior.InputTokens + reported.InputTokens,
+			OutputTokens:          prior.OutputTokens + reported.OutputTokens,
+			CacheReadTokens:       prior.CacheReadTokens + reported.CacheReadTokens,
+			CacheCreationTokens:   prior.CacheCreationTokens + reported.CacheCreationTokens,
+			CacheCreation1hTokens: prior.CacheCreation1hTokens + reported.CacheCreation1hTokens,
+			CacheCreation5mTokens: prior.CacheCreation5mTokens + reported.CacheCreation5mTokens,
 		}
 	}
 	return Totals{
-		CostUSD:             reported.CostUSD - prior.CostUSD,
-		InputTokens:         reported.InputTokens - prior.InputTokens,
-		OutputTokens:        reported.OutputTokens - prior.OutputTokens,
-		CacheReadTokens:     reported.CacheReadTokens - prior.CacheReadTokens,
-		CacheCreationTokens: reported.CacheCreationTokens - prior.CacheCreationTokens,
+		CostUSD:               reported.CostUSD - prior.CostUSD,
+		InputTokens:           reported.InputTokens - prior.InputTokens,
+		OutputTokens:          reported.OutputTokens - prior.OutputTokens,
+		CacheReadTokens:       reported.CacheReadTokens - prior.CacheReadTokens,
+		CacheCreationTokens:   reported.CacheCreationTokens - prior.CacheCreationTokens,
+		CacheCreation1hTokens: reported.CacheCreation1hTokens - prior.CacheCreation1hTokens,
+		CacheCreation5mTokens: reported.CacheCreation5mTokens - prior.CacheCreation5mTokens,
 	}, reported
 }
 
@@ -82,6 +101,8 @@ func splitTurnTotals(r *RunResult, prior Totals) (own, session Totals) {
 	session.OutputTokens = prior.OutputTokens + own.OutputTokens
 	session.CacheReadTokens = prior.CacheReadTokens + own.CacheReadTokens
 	session.CacheCreationTokens = prior.CacheCreationTokens + own.CacheCreationTokens
+	session.CacheCreation1hTokens = prior.CacheCreation1hTokens + own.CacheCreation1hTokens
+	session.CacheCreation5mTokens = prior.CacheCreation5mTokens + own.CacheCreation5mTokens
 	return own, session
 }
 

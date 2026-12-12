@@ -100,9 +100,9 @@ func TestRunEventsWithoutStream(t *testing.T) {
 // reports, its own figures, with the session's totals next to them.
 func TestRunResumeTotals(t *testing.T) {
 	fakeCLI(t, "claude",
-		`{"type":"result","session_id":"S","total_cost_usd":0.00543,"usage":{"input_tokens":30,"output_tokens":577,"cache_read_input_tokens":68260,"cache_creation_input_tokens":2700},"structured_output":{"n":1}}`,
+		`{"type":"result","session_id":"S","total_cost_usd":0.00543,"usage":{"input_tokens":30,"output_tokens":577,"cache_read_input_tokens":68260,"cache_creation_input_tokens":2700,"cache_creation":{"ephemeral_1h_input_tokens":2050,"ephemeral_5m_input_tokens":650}},"structured_output":{"n":1}}`,
 	)
-	prior := &Totals{CostUSD: 0.00511, InputTokens: 20, OutputTokens: 573, CacheReadTokens: 37914, CacheCreationTokens: 2600}
+	prior := &Totals{CostUSD: 0.00511, InputTokens: 20, OutputTokens: 573, CacheReadTokens: 37914, CacheCreationTokens: 2600, CacheCreation1hTokens: 2000, CacheCreation5mTokens: 600}
 	var log bytes.Buffer
 	v, parsed, err := RunStructured[struct {
 		N int `json:"n"`
@@ -118,15 +118,15 @@ func TestRunResumeTotals(t *testing.T) {
 	if err != nil || v.N != 1 {
 		t.Fatalf("v = %+v, err = %v", v, err)
 	}
-	wantOwn := Totals{CostUSD: 0.00032, InputTokens: 10, OutputTokens: 4, CacheReadTokens: 30346, CacheCreationTokens: 100}
+	wantOwn := Totals{CostUSD: 0.00032, InputTokens: 10, OutputTokens: 4, CacheReadTokens: 30346, CacheCreationTokens: 100, CacheCreation1hTokens: 50, CacheCreation5mTokens: 50}
 	if !sameTotals(parsed.OwnTotals, wantOwn) || !sameTotals(parsed.SessionTotals, reportedTotals(parsed)) {
 		t.Errorf("own = %+v, session = %+v", parsed.OwnTotals, parsed.SessionTotals)
 	}
 	if parsed.TurnCostUSD != parsed.OwnTotals.CostUSD || parsed.TotalCostUSD != 0.00543 || parsed.Usage.OutputTokens != 577 {
 		t.Errorf("TurnCostUSD = %v, the CLI's own figures changed: %+v", parsed.TurnCostUSD, parsed)
 	}
-	want := "[claude] [again] [cache] op=again in=10 out=4 cache_read=30346 cache_write=100 1h=0 5m=0 cost_usd=0.0003 " +
-		"session_in=30 session_out=577 session_cache_read=68260 session_cache_write=2700 session_cost_usd=0.0054\n"
+	want := "[claude] [again] [cache] op=again in=10 out=4 cache_read=30346 cache_write=100 1h=50 5m=50 cost_usd=0.0003 " +
+		"session_in=30 session_out=577 session_cache_read=68260 session_cache_write=2700 session_1h=2050 session_5m=650 session_cost_usd=0.0054\n"
 	if !strings.HasSuffix(log.String(), want) {
 		t.Errorf("log = %q, want it to end with %q", log.String(), want)
 	}
