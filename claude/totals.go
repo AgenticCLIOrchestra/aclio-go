@@ -77,7 +77,7 @@ func SplitTotals(r *RunResult, prior *Totals) (own, session Totals) {
 // is a difference; the session's token totals add the turn's up.
 func splitTurnTotals(r *RunResult, prior Totals) (own, session Totals) {
 	own = reportedTotals(r)
-	own.CostUSD, session.CostUSD = split(r.TotalCostUSD, prior.CostUSD)
+	own.CostUSD, session.CostUSD = splitCost(r.TotalCostUSD, prior.CostUSD)
 	session.InputTokens = prior.InputTokens + own.InputTokens
 	session.OutputTokens = prior.OutputTokens + own.OutputTokens
 	session.CacheReadTokens = prior.CacheReadTokens + own.CacheReadTokens
@@ -85,8 +85,10 @@ func splitTurnTotals(r *RunResult, prior Totals) (own, session Totals) {
 	return own, session
 }
 
-// split is one figure of SplitTotals.
-func split[N int | float64](reported, prior N) (own, session N) {
+// splitCost splits a session turn's cost: reported is the CLI's running
+// total, prior the session's cost before the turn. Below prior, the CLI is
+// taken not to have restored the earlier spend, so reported is the turn's own.
+func splitCost(reported, prior float64) (own, session float64) {
 	if reported < prior {
 		return reported, prior + reported
 	}
