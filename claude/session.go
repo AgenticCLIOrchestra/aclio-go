@@ -73,8 +73,9 @@ type controlReply struct {
 // MaxTurns (per turn), ResumeSessionID / ForkSession to pick up an existing
 // conversation, the environment, MCPServers and StrictMCPConfig (the config
 // file lives as long as the process), and the log writer, stderr, event
-// handler factory and debug dir used by each turn. opts.Prompt must be empty — send prompts with Send —
-// and opts.Stream is implied: the session always streams.
+// handler factory and debug dir used by each turn. opts.Prompt must be
+// empty — send prompts with Send — and opts.Stream is implied: the session
+// always streams.
 //
 // No turn is run until Send. Close the session when done.
 func Start(absDir string, opts RunOpts) (*Session, error) {
