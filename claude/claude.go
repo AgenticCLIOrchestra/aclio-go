@@ -21,10 +21,12 @@ import (
 // exiting the process. Branch on it with errors.Is(err, claude.ErrInterrupted).
 var ErrInterrupted = cliexec.ErrInterrupted
 
-// allowedToolRegex accepts tool names like Bash, WebFetch(domain:...), or
-// mcp__server__tool. It's a shape check, not a whitelist: the goal is to keep
-// the value from smuggling extra CLI flags, not to track the CLI's tool set.
-var allowedToolRegex = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\(.*\))?$`)
+// allowedToolRegex accepts tool names like Bash, WebFetch(domain:...),
+// mcp__server__tool, mcp__my-server__tool or mcp__server__* (MCP server names
+// may hold -, and * matches a server's tools). It's a shape check, not a
+// whitelist: the goal is to keep the value from smuggling extra CLI flags (it
+// must start with a letter), not to track the CLI's tool set.
+var allowedToolRegex = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_*-]*(\(.*\))?$`)
 
 func isValidAllowedTool(tool string) bool {
 	return allowedToolRegex.MatchString(tool)
@@ -93,6 +95,22 @@ type RunOpts struct {
 	// concurrent calls their own ANTHROPIC_API_KEY without changing the
 	// process environment. It is never written to the debug dumps.
 	Env []string `json:"-"`
+	// MCPServers maps a server name to its configuration: the MCP servers
+	// this call (a session: each process it starts) loads, whose tools the
+	// agent calls as mcp__<name>__<tool> when AllowedTools lets it (e.g.
+	// "mcp__<name>__*"). They are written to a temporary file only the owner
+	// can read, passed as --mcp-config and removed when the call (a session:
+	// its process) ends. Names may hold letters, digits, _ and -, without
+	// "__" or a trailing _. The servers may carry secrets, so they are never
+	// logged (the [start] line names them only) or written to the debug
+	// dumps. Prefer ${VAR} references with the values in Env; see MCPServer.
+	MCPServers map[string]MCPServer `json:"-"`
+	// StrictMCPConfig maps to --strict-mcp-config: the CLI loads only
+	// MCPServers, none from the user's or the project's settings (.mcp.json,
+	// ~/.claude.json, plugins). nil means strict whenever MCPServers is set;
+	// point it at false to load those too, at true to load none of them even
+	// without MCPServers.
+	StrictMCPConfig *bool `json:"strict_mcp_config,omitempty"`
 	// EventHandlerFactory is called once at the start of this call and
 	// returns the handler that sees, and may change, every line logged for it
 	// (see the stream package). nil uses the process-wide factory (see
@@ -116,6 +134,13 @@ func Run(absDir string, opts RunOpts) (string, error) {
 		debugError(opts.TempDir, stamp, opts.Name, err)
 		return "", err
 	}
+	mcpConfig, cleanup, err := writeMCPConfig(opts.MCPServers)
+	if err != nil {
+		debugError(opts.TempDir, stamp, opts.Name, err)
+		return "", err
+	}
+	defer cleanup()
+	args = append(args, mcpArgs(opts, mcpConfig)...)
 
 	logger := cliexec.NewLogger(opts.LogWriter, stream.ProviderClaude, opts.Name, opts.EventHandlerFactory)
 	defer cliexec.End(logger)
@@ -198,6 +223,9 @@ func buildArgs(opts RunOpts) ([]string, error) {
 		}
 		args = append(args, "--disallowedTools", tool)
 	}
+	if err := validateMCPServers(opts.MCPServers); err != nil {
+		return nil, err
+	}
 
 	return args, nil
 }
@@ -212,8 +240,12 @@ func logStart(opts RunOpts, logger cliexec.Logger) {
 	if op == "" {
 		op = "unnamed"
 	}
-	cliexec.Emit(logger, stream.Event{Kind: stream.KindStart},
-		[]string{cliexec.Line(logger, "[start] op=%s model=%s prompt_chars=%d", op, opts.ModelID, len(opts.Prompt))})
+	line := cliexec.Line(logger, "[start] op=%s model=%s prompt_chars=%d", op, opts.ModelID, len(opts.Prompt))
+	if len(opts.MCPServers) > 0 {
+		// Names only: the configurations may carry secrets.
+		line += " mcp_servers=" + strings.Join(mcpServerNames(opts.MCPServers), ",")
+	}
+	cliexec.Emit(logger, stream.Event{Kind: stream.KindStart}, []string{line})
 }
 
 // logCacheMetrics writes one greppable [cache] line per call (the logger's prefix is

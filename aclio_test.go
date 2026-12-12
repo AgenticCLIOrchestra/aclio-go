@@ -245,3 +245,45 @@ func TestRunUnknownProvider(t *testing.T) {
 		t.Error("RunStructured accepted an unknown provider")
 	}
 }
+
+// MCP servers are shared fields: they come from the Request, never from
+// ClaudeOpts.
+func TestClaudeOptsMCPServers(t *testing.T) {
+	no := false
+	servers := map[string]MCPServer{"gh": {Command: "gh-mcp"}}
+	opts := claudeOpts(Request{
+		Provider:        Claude,
+		MCPServers:      servers,
+		StrictMCPConfig: &no,
+		ClaudeOpts: &claude.RunOpts{
+			MCPServers: map[string]claude.MCPServer{"IGNORED": {Command: "x"}},
+		},
+	})
+	if len(opts.MCPServers) != 1 || opts.MCPServers["gh"].Command != "gh-mcp" {
+		t.Errorf("MCPServers = %+v", opts.MCPServers)
+	}
+	if opts.StrictMCPConfig != &no {
+		t.Errorf("StrictMCPConfig = %v", opts.StrictMCPConfig)
+	}
+}
+
+// Codex has no MCP support here yet: a request asking for it fails rather
+// than running without its servers.
+func TestCodexRejectsMCPServers(t *testing.T) {
+	yes := true
+	for _, req := range []Request{
+		{Provider: Codex, Prompt: "hi", MCPServers: map[string]MCPServer{"gh": {Command: "gh-mcp"}}},
+		{Provider: Codex, Prompt: "hi", StrictMCPConfig: &yes},
+	} {
+		if _, err := Run(req); err == nil {
+			t.Errorf("Run accepted %+v", req)
+		}
+		if _, _, err := RunStructured[map[string]any](req); err == nil {
+			t.Errorf("RunStructured accepted %+v", req)
+		}
+		req.Prompt = ""
+		if _, err := StartSession(req); err == nil {
+			t.Errorf("StartSession accepted %+v", req)
+		}
+	}
+}

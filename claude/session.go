@@ -41,6 +41,10 @@ type Session struct {
 	opts RunOpts
 	pipe *cliexec.Pipe
 
+	// removeMCPConfig removes the process's MCP config file (see
+	// writeMCPConfig), once: when the CLI exits or the session is closed.
+	removeMCPConfig func()
+
 	// turn receives every stream line that is not a control message, in
 	// order. It is closed when the CLI exits.
 	turn chan string
@@ -67,7 +71,8 @@ type controlReply struct {
 // configures the session as a whole, as it would one Run: model, schema
 // (JsonSchema, which then applies to every turn), tools, system prompt file,
 // MaxTurns (per turn), ResumeSessionID / ForkSession to pick up an existing
-// conversation, and the log writer, stderr, event handler factory and debug
+// conversation, the environment, MCPServers and StrictMCPConfig (the config
+// file lives as long as the process), and the log writer, stderr, event handler factory and debug
 // dir used by each turn. opts.Prompt must be empty — send prompts with Send —
 // and opts.Stream is implied: the session always streams.
 //
@@ -82,6 +87,11 @@ func Start(absDir string, opts RunOpts) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	mcpConfig, cleanup, err := writeMCPConfig(opts.MCPServers)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, mcpArgs(opts, mcpConfig)...)
 	args = append(args, "--input-format", "stream-json")
 
 	debugSettings(opts.TempDir, cliexec.DebugStamp(), opts)
@@ -89,14 +99,16 @@ func Start(absDir string, opts RunOpts) (*Session, error) {
 	cmd := cliexec.Command(absDir, "claude", args, opts.Stderr, opts.Env)
 	pipe, err := cliexec.Spawn(cmd)
 	if err != nil {
+		cleanup()
 		return nil, err
 	}
 
 	s := &Session{
-		opts:    opts,
-		pipe:    pipe,
-		turn:    make(chan string, 1024),
-		pending: map[string]chan controlReply{},
+		opts:            opts,
+		pipe:            pipe,
+		removeMCPConfig: sync.OnceFunc(cleanup),
+		turn:            make(chan string, 1024),
+		pending:         map[string]chan controlReply{},
 	}
 	if opts.ResumeSessionID != "" && !opts.ForkSession {
 		id := opts.ResumeSessionID
@@ -152,6 +164,8 @@ func dispatch(s *Session) {
 			s.turn <- line
 		}
 	}
+	// The CLI is gone (its stdout closed): it needs its MCP config no more.
+	s.removeMCPConfig()
 	close(s.turn)
 
 	s.pmu.Lock()
@@ -411,9 +425,10 @@ func SessionID(s *Session) string {
 
 // Close ends the session: it closes the CLI's stdin, so the CLI finishes any
 // turn in flight and exits, and escalates to SIGINT and then SIGKILL if it
-// takes too long. It returns once the CLI has exited. Calling it again is
-// harmless.
+// takes too long. It returns once the CLI has exited, its MCP config file
+// (RunOpts.MCPServers) removed. Calling it again is harmless.
 func Close(s *Session) error {
+	defer s.removeMCPConfig()
 	if killed := cliexec.Shutdown(s.pipe, closePatience); killed {
 		return nil
 	}

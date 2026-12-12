@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -216,5 +217,72 @@ func TestSessionResumeTotals(t *testing.T) {
 	}
 	if !strings.Contains(log.String(), "in=10 out=5 cache_read=0 cache_write=30 1h=20 5m=10 cost_usd=0.0060 session_in=110 session_out=55 session_cache_read=0 session_cache_write=330 session_1h=220 session_5m=110 session_cost_usd=0.0100\n") {
 		t.Errorf("first turn's cache line lacks its own and the session's figures:\n%s", log.String())
+	}
+}
+
+// A session's MCP config file lives as long as its process: passed with
+// --mcp-config before the session's own flags, there between turns, and
+// removed by Close.
+func TestSessionMCPConfig(t *testing.T) {
+	dir := fakeSessionCLI(t)
+	s, err := Start(t.TempDir(), RunOpts{
+		ModelID:    Default,
+		LogWriter:  &bytes.Buffer{},
+		MCPServers: map[string]MCPServer{"gh": {Command: "gh-mcp", Env: map[string]string{"GH_TOKEN": "secret-token"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = Close(s) })
+	if _, err := Send(s, "go"); err != nil {
+		t.Fatal(err)
+	}
+
+	args, _ := os.ReadFile(filepath.Join(dir, "args.txt"))
+	argv := strings.Split(strings.TrimSpace(string(args)), "\n")
+	i := slices.Index(argv, "--mcp-config")
+	if i < 0 || !slices.Equal(argv[i+2:], []string{"--strict-mcp-config", "--input-format", "stream-json"}) {
+		t.Fatalf("argv = %q", argv)
+	}
+	path := argv[i+1]
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("config file gone while the session is live: %v", err)
+	}
+	if !strings.Contains(string(data), "secret-token") {
+		t.Errorf("config = %s", data)
+	}
+
+	if err := Close(s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("config file still there after Close (stat: %v)", err)
+	}
+}
+
+// When the CLI dies, its MCP config file goes with it.
+func TestSessionMCPConfigRemovedWhenCLIDies(t *testing.T) {
+	dir := fakeSessionCLI(t)
+	s, err := Start(t.TempDir(), RunOpts{
+		ModelID:    Default,
+		LogWriter:  &bytes.Buffer{},
+		MCPServers: map[string]MCPServer{"gh": {Command: "gh-mcp"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = Close(s) })
+	if _, err := Send(s, "die"); !errors.Is(err, ErrSessionEnded) {
+		t.Fatalf("err = %v, want ErrSessionEnded", err)
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "args.txt"))
+	argv := strings.Split(strings.TrimSpace(string(args)), "\n")
+	i := slices.Index(argv, "--mcp-config")
+	if i < 0 {
+		t.Fatalf("argv = %q", argv)
+	}
+	if _, err := os.Stat(argv[i+1]); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("config file still there after the CLI died (stat: %v)", err)
 	}
 }

@@ -4,9 +4,11 @@ package claude
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -153,5 +155,109 @@ func TestRunResumeTotalsNeedResume(t *testing.T) {
 	}
 	if !strings.HasSuffix(log.String(), "in=3 out=4 cache_read=0 cache_write=0 1h=0 5m=0 cost_usd=0.0020\n") {
 		t.Errorf("log = %q", log.String())
+	}
+}
+
+// fakeMCPCLI puts a `claude` first on PATH that writes its argv to args.txt in
+// the returned dir and copies the --mcp-config file there as mcp.json, with
+// its mode in mode.txt, then prints a result.
+func fakeMCPCLI(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	script := `#!/bin/sh
+printf '%s\n' "$@" > '` + dir + `/args.txt'
+prev=
+for a in "$@"; do
+  if [ "$prev" = --mcp-config ]; then
+    cp "$a" '` + dir + `/mcp.json'
+    stat -c %a "$a" 2>/dev/null > '` + dir + `/mode.txt' || stat -f %Lp "$a" > '` + dir + `/mode.txt'
+  fi
+  prev=$a
+done
+cat >/dev/null
+printf '{"type":"result","session_id":"s1","result":"done","usage":{"input_tokens":1,"output_tokens":1}}\n'
+`
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
+}
+
+// A run with MCPServers hands the CLI a 0600 config file holding them, with
+// --strict-mcp-config, removes the file afterwards, and keeps the servers'
+// secrets out of the log and the debug dumps.
+func TestRunMCPServers(t *testing.T) {
+	dir := fakeMCPCLI(t)
+	dumps := t.TempDir()
+	var log bytes.Buffer
+	_, err := Run(t.TempDir(), RunOpts{
+		Prompt:       "hi",
+		ModelID:      Default,
+		Name:         "mcp",
+		AllowedTools: []string{"mcp__gh__*"},
+		MCPServers: map[string]MCPServer{
+			"gh": {Command: "gh-mcp", Env: map[string]string{"GH_TOKEN": "secret-token"}},
+		},
+		TempDir:   dumps,
+		LogWriter: &log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	args, err := os.ReadFile(filepath.Join(dir, "args.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := strings.Split(strings.TrimSpace(string(args)), "\n")
+	i := slices.Index(argv, "--mcp-config")
+	if i < 0 || i != len(argv)-3 || argv[len(argv)-1] != "--strict-mcp-config" {
+		t.Fatalf("argv = %q, want it to end with --mcp-config <file> --strict-mcp-config", argv)
+	}
+	path := argv[i+1]
+	if strings.HasPrefix(path, dumps) {
+		t.Errorf("config file %s is in the debug dir", path)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("config file %s still there after Run (stat: %v)", path, err)
+	}
+	if mode, _ := os.ReadFile(filepath.Join(dir, "mode.txt")); strings.TrimSpace(string(mode)) != "600" {
+		t.Errorf("config file mode = %q, want 600", mode)
+	}
+	want := `{"mcpServers":{"gh":{"command":"gh-mcp","env":{"GH_TOKEN":"secret-token"}}}}`
+	if got, _ := os.ReadFile(filepath.Join(dir, "mcp.json")); string(got) != want {
+		t.Errorf("config = %s, want %s", got, want)
+	}
+
+	if strings.Contains(log.String(), "secret-token") || !strings.Contains(log.String(), "mcp_servers=gh") {
+		t.Errorf("log = %q", log.String())
+	}
+	entries, err := os.ReadDir(dumps)
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("no debug dumps (err %v)", err)
+	}
+	for _, e := range entries {
+		data, _ := os.ReadFile(filepath.Join(dumps, e.Name()))
+		if strings.Contains(string(data), "secret-token") || strings.Contains(string(data), "gh-mcp") {
+			t.Errorf("debug dump %s leaked the MCP config: %s", e.Name(), data)
+		}
+	}
+}
+
+// A bad server name fails the run before the CLI is spawned.
+func TestRunRejectsBadMCPServerName(t *testing.T) {
+	dir := fakeMCPCLI(t)
+	_, err := Run(t.TempDir(), RunOpts{
+		Prompt:     "hi",
+		ModelID:    Default,
+		LogWriter:  &bytes.Buffer{},
+		MCPServers: map[string]MCPServer{"--strict-mcp-config": {Command: "x"}},
+	})
+	if err == nil {
+		t.Fatal("Run accepted a bad MCP server name")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "args.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the CLI was spawned (stat: %v)", err)
 	}
 }

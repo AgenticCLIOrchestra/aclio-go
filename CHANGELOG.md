@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-12
+
+### Added
+- MCP servers for a run: `claude.RunOpts.MCPServers` (and `aclio.Request.MCPServers`), a map from server name to `claude.MCPServer` (aliased as `aclio.MCPServer`: `Command`, `Args`, `Env` for a stdio server; `Type`, `URL`, `Headers` for a remote one, as in Claude Code's `mcpServers` JSON), so the agent can call a caller's own tools as `mcp__<server>__<tool>` when `AllowedTools` lets it. They are written to a temporary file in the OS temp dir with mode 0600, passed as `--mcp-config` and removed when the run ends; a session (`claude.Start`, `aclio.StartSession`) writes one for each process it starts and removes it when the process exits or the session is closed. They are never logged (the `[start]` line gains `mcp_servers=` with their names only) nor written to the debug dumps. Server names may hold letters, digits, `_` and `-`, without `__` or a trailing `_`; a remote server needs `Type` with its `URL`, a stdio one `Command`; anything else is an error before the CLI is spawned. The CLI expands `${VAR}` in the values, so secrets can stay in `Env` rather than the file
+- `claude.RunOpts.StrictMCPConfig` (and `aclio.Request.StrictMCPConfig`) maps to `--strict-mcp-config`, so the CLI loads only the given servers, none of the user's or the project's; nil means strict whenever `MCPServers` is set
+- Both are Claude only for now: an `aclio` Codex request setting either fails rather than running without them
+
+### Fixed
+- `AllowedTools` and `DisallowedTools` accept MCP rules for servers named with `-` (`mcp__brave-search__search`) and the `*` wildcard (`mcp__server__*`, `mcp__server__get_*`), which the shape check rejected
+
 ## [0.16.0] - 2026-12-12
 
 ### Added
@@ -174,6 +184,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.17.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.14.0...v0.14.1
