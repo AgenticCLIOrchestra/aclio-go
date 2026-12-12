@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.16.0] - 2026-12-12
 
 ### Added
-- Cache writes by lifetime in the typed totals: `claude.Totals` (and so `aclio.Totals`) has `CacheCreation1hTokens` and `CacheCreation5mTokens`, the 1-hour and 5-minute split of `CacheCreationTokens` from the CLI's `usage.cache_creation`. `SplitTotals` splits them like the other figures, and they join its check for a reported figure below the given one; a session adds them up turn by turn. A `ResumeTotals` with cache writes but no split (saved before this version, or from a CLI older than 2.1.152) leaves the run's own split as the session's whole one, a best effort
+- Cache writes by lifetime in the typed totals: `claude.Totals` (and so `aclio.Totals`) has `CacheCreation1hTokens` and `CacheCreation5mTokens`, the 1-hour and 5-minute split of `CacheCreationTokens` from the CLI's `usage.cache_creation`. `SplitTotals` splits them like the other figures, and they join its check for a reported figure below the given one; a session adds them up turn by turn. A `ResumeTotals` with cache writes but no split (saved before this version) leaves the run's own split as the session's whole one, a best effort; a prior saved from a CLI older than 2.1.152, which reported cache writes as 0 when the API gave them only in the split, can make the own split exceed the own cache writes
 - `aclio.Result.CacheCreationTokens`, `CacheCreation1hTokens` and `CacheCreation5mTokens`: a Claude run's (or session turn's) own prompt-cache writes and their 1-hour and 5-minute split, from `OwnTotals`; 1-hour writes cost more. Zero for Codex
 
 ### Changed

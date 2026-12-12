@@ -50,10 +50,12 @@ func reportedTotals(r *RunResult) Totals {
 // run's own and the session totals are prior's plus them. This is a best
 // effort: an older CLI's run that reports every figure at or above prior's
 // can't be told apart from a restored one. Likewise, a prior with
-// CacheCreationTokens but no 1h/5m split (saved before Totals had one, or
-// from a CLI older than 2.1.152, which could report cache writes only in the
-// split) makes the run's own split the session's whole one: the own 1h and
-// 5m figures add up to the own CacheCreationTokens only when prior's do.
+// CacheCreationTokens but no 1h/5m split (saved before Totals had one) makes
+// the run's own split the session's whole one: the own 1h and 5m figures add
+// up to the own CacheCreationTokens only when prior's do. A prior saved from a
+// CLI older than 2.1.152 breaks the sum the other way: that CLI reported
+// cache_creation_input_tokens as 0 when the API gave cache writes only in the
+// nested split, so the own split can exceed the own CacheCreationTokens.
 func SplitTotals(r *RunResult, prior *Totals) (own, session Totals) {
 	reported := reportedTotals(r)
 	if prior == nil {
