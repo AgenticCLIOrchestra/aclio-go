@@ -66,6 +66,14 @@ type RunOpts struct {
 	// only alongside ResumeSessionID — there is no session to fork otherwise,
 	// and buildArgs rejects it.
 	ForkSession bool `json:"fork_session"`
+	// ResumeTotals is the resumed session's running totals as of its last run
+	// (the previous result's SessionTotals), so the result's OwnTotals and the
+	// [cache] line are this run's own: since Claude Code 2.1.277, a resumed or
+	// forked run reports the session's running totals, the earlier runs
+	// included. nil leaves them as the CLI reports them. Ignored without
+	// ResumeSessionID. For Start, it seeds the session's totals, so the first
+	// turn's cost is its own.
+	ResumeTotals *Totals `json:"-"`
 	// TempDir, when set, receives per-call debug dumps (settings, prompt,
 	// output, error) as {stamp}-{name}-{kind}, stamped so calls never
 	// overwrite each other. Empty disables the dumps.
@@ -131,7 +139,7 @@ func Run(absDir string, opts RunOpts) (string, error) {
 		out, err = cliexec.Capture(cmd)
 	}
 
-	logCacheMetrics(logger, opts.Name, out, err)
+	logCacheMetrics(logger, opts.Name, out, resumeTotals(opts), err)
 	if out != "" {
 		debugOut(opts.TempDir, stamp, opts.Name, out)
 	}
@@ -213,7 +221,8 @@ func logStart(opts RunOpts, logger cliexec.Logger) {
 // JSON-shaped in both --output-format modes (the last stream-json line for
 // stream mode), so we just try to parse and silently bail on anything
 // unexpected.
-func logCacheMetrics(logger cliexec.Logger, name, output string, runErr error) {
+// The figures are the run's own when prior (RunOpts.ResumeTotals) is given.
+func logCacheMetrics(logger cliexec.Logger, name, output string, prior *Totals, runErr error) {
 	if runErr != nil || output == "" {
 		return
 	}
@@ -225,12 +234,25 @@ func logCacheMetrics(logger cliexec.Logger, name, output string, runErr error) {
 	if err != nil {
 		return
 	}
-	logUsage(logger, op, parsed, parsed.TotalCostUSD)
+	withTotals(parsed, prior)
+	logUsage(logger, op, parsed)
 }
 
-// logUsage writes the [cache] line for one parsed result, with cost as the
-// cost_usd: the call's for Run, the turn's for a session's Send.
-func logUsage(logger cliexec.Logger, name string, parsed *RunResult, cost float64) {
+// resumeTotals is opts.ResumeTotals when opts resumes a session, else nil.
+func resumeTotals(opts RunOpts) *Totals {
+	if opts.ResumeSessionID == "" {
+		return nil
+	}
+	return opts.ResumeTotals
+}
+
+// logUsage writes the [cache] line for one parsed result with its OwnTotals:
+// the run's or the turn's own figures. When the session's running totals
+// differ from those (a session's later turns, a run resuming with
+// ResumeTotals), they follow as session_* fields. The 1h and 5m split of
+// cache writes is the CLI's as reported, which for a resumed Run covers the
+// whole session.
+func logUsage(logger cliexec.Logger, name string, parsed *RunResult) {
 	op := name
 	if op == "" {
 		op = "unnamed"
@@ -242,15 +264,26 @@ func logUsage(logger cliexec.Logger, name string, parsed *RunResult, cost float6
 		u.CacheReadInputTokens == 0 && u.CacheCreationInputTokens == 0 {
 		return
 	}
-	cliexec.Emit(logger, stream.Event{Kind: stream.KindUsage}, []string{cliexec.Line(logger,
+	own, session := parsed.OwnTotals, parsed.SessionTotals
+	line := cliexec.Line(logger,
 		"[cache] op=%s in=%d out=%d cache_read=%d cache_write=%d 1h=%d 5m=%d cost_usd=%.4f",
 		op,
-		u.InputTokens,
-		u.OutputTokens,
-		u.CacheReadInputTokens,
-		u.CacheCreationInputTokens,
+		own.InputTokens,
+		own.OutputTokens,
+		own.CacheReadTokens,
+		own.CacheCreationTokens,
 		u.CacheCreation.Ephemeral1hInputTokens,
 		u.CacheCreation.Ephemeral5mInputTokens,
-		cost,
-	)})
+		own.CostUSD,
+	)
+	if session != own {
+		line += fmt.Sprintf(" session_in=%d session_out=%d session_cache_read=%d session_cache_write=%d session_cost_usd=%.4f",
+			session.InputTokens,
+			session.OutputTokens,
+			session.CacheReadTokens,
+			session.CacheCreationTokens,
+			session.CostUSD,
+		)
+	}
+	cliexec.Emit(logger, stream.Event{Kind: stream.KindUsage}, []string{line})
 }

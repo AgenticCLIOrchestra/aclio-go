@@ -4,6 +4,7 @@ package aclio
 
 import (
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,5 +81,63 @@ func TestStartSessionChecks(t *testing.T) {
 	}
 	if _, err := StartSession(Request{Provider: "nope"}); err == nil {
 		t.Error("provider: want error")
+	}
+}
+
+// A Claude session resuming one with ResumeTotals reports each turn's own
+// cost, also after its process died: the CLI saves a session's totals only on
+// a normal exit, so the new process restores the same totals as the first.
+func TestClaudeSessionResumeTotals(t *testing.T) {
+	fakeClaude(t)
+	s, err := StartSession(Request{Provider: Claude, Dir: t.TempDir(), LogWriter: io.Discard,
+		ResumeID: "conv", ResumeTotals: &Totals{CostUSD: 0.004}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseSession(s)
+
+	// The fake reports 0.01 and then dies; the new process reports 0.01, 0.02.
+	for i, want := range []float64{0.006, 0.006, 0.01} {
+		_, res, err := SendStructured[okResp](s, "go")
+		if err != nil {
+			t.Fatalf("turn %d: %v", i+1, err)
+		}
+		if math.Abs(res.CostUSD-want) > 1e-9 {
+			t.Errorf("turn %d: CostUSD = %v, want %v", i+1, res.CostUSD, want)
+		}
+	}
+}
+
+// A resumed Run given the session's totals so far reports its own figures,
+// and the session's totals for the next resume.
+func TestClaudeRunResumeTotals(t *testing.T) {
+	dir := t.TempDir()
+	script := "#!/bin/sh\ncat >/dev/null\n" +
+		`echo '{"type":"result","session_id":"S","result":"ok","total_cost_usd":0.00543,"usage":{"input_tokens":30,"output_tokens":577,"cache_read_input_tokens":68260}}'` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	prior := Totals{CostUSD: 0.00511, InputTokens: 20, OutputTokens: 573, CacheReadTokens: 37914}
+	res, err := Run(Request{Provider: Claude, Dir: t.TempDir(), Prompt: "Reply with just: ok", LogWriter: io.Discard,
+		ResumeID: "S", ResumeTotals: &prior})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(res.CostUSD-0.00032) > 1e-9 || res.InputTokens != 10 || res.OutputTokens != 4 || res.CachedTokens != 30346 {
+		t.Errorf("own figures = %+v", res)
+	}
+	if want := (Totals{CostUSD: 0.00543, InputTokens: 30, OutputTokens: 577, CacheReadTokens: 68260}); res.SessionTotals != want {
+		t.Errorf("SessionTotals = %+v, want %+v", res.SessionTotals, want)
+	}
+
+	// Without them, the figures are the CLI's: the session's running totals.
+	res, err = Run(Request{Provider: Claude, Dir: t.TempDir(), Prompt: "Reply with just: ok", LogWriter: io.Discard, ResumeID: "S"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.CostUSD != 0.00543 || res.OutputTokens != 577 || res.SessionTotals.CostUSD != 0.00543 {
+		t.Errorf("without ResumeTotals: %+v", res)
 	}
 }

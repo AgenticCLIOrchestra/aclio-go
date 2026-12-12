@@ -26,10 +26,22 @@ type RunResult struct {
 	TerminalReason string `json:"terminal_reason"`
 	// Errors is the CLI's own error detail on a failed result, kept raw.
 	Errors json.RawMessage `json:"errors,omitempty"`
-	// TurnCostUSD is the cost of this turn alone. Set by Send and
-	// SendStructured, where TotalCostUSD is the session's running total; zero
-	// from Run, where TotalCostUSD is already the one call's cost.
+	// TurnCostUSD is the cost of this run or turn alone: OwnTotals.CostUSD.
+	// From Send and SendStructured, it is TotalCostUSD (the session's running
+	// total) less the session's cost before the turn. From a Run, it is
+	// TotalCostUSD less the cost in RunOpts.ResumeTotals when those are given
+	// (RunStructured applies them; after Run and ParseResult, SplitTotals
+	// does), otherwise TotalCostUSD, which for a resumed or forked Run is the
+	// session's running total.
 	TurnCostUSD float64 `json:"-"`
+	// OwnTotals is this run's or turn's own cost and token counts; see
+	// TurnCostUSD for how they are worked out, and Totals for why they differ
+	// from TotalCostUSD and Usage, which are kept as the CLI reports them.
+	OwnTotals Totals `json:"-"`
+	// SessionTotals is the session's running totals as of this result, the
+	// earlier runs included: pass it as RunOpts.ResumeTotals when resuming
+	// the session.
+	SessionTotals Totals `json:"-"`
 }
 
 // Usage mirrors the relevant fields from the CLI's `usage` block in the
@@ -48,13 +60,15 @@ type CacheCreation struct {
 	Ephemeral5mInputTokens int `json:"ephemeral_5m_input_tokens"`
 }
 
-// ParseResult decodes a claude CLI result blob.
+// ParseResult decodes a claude CLI result blob. Its OwnTotals and
+// SessionTotals are both the figures the CLI reports, as for a Run without
+// ResumeTotals; SplitTotals works them out given those.
 func ParseResult(s string) (*RunResult, error) {
 	var result RunResult
 	if err := json.Unmarshal([]byte(s), &result); err != nil {
 		return nil, err
 	}
-	return &result, nil
+	return withTotals(&result, nil), nil
 }
 
 // Structured decodes the structured_output of a claude CLI result blob into

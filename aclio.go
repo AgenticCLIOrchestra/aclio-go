@@ -77,8 +77,8 @@ func SetEventHandlerFactory(h EventHandlerFactory) { cliexec.SetEventHandlerFact
 // Request is a provider-agnostic invocation. The common fields map to each
 // provider's equivalent; provider-specific extras ride along in ClaudeOpts /
 // CodexOpts (only the non-shared fields of those are consulted — Prompt,
-// Model, schema, resume id, name, streaming, the log writer, stderr, env and
-// the event handler always come from this Request).
+// Model, schema, resume id and totals, name, streaming, the log writer,
+// stderr, env and the event handler always come from this Request).
 type Request struct {
 	Provider Provider
 	Dir      string
@@ -91,6 +91,13 @@ type Request struct {
 	JSONSchema string
 	// ResumeID continues a prior session (Claude session id / Codex thread id).
 	ResumeID string
+	// ResumeTotals is the resumed Claude session's running totals as of its
+	// last run: the previous Result's SessionTotals. Since Claude Code
+	// 2.1.277, a resumed (or forked) Claude run reports the session's running
+	// totals, the earlier runs included; with ResumeTotals given, the
+	// Result's CostUSD and token counts are the run's own. nil leaves them as
+	// the CLI reports them. Ignored without ResumeID, and by Codex.
+	ResumeTotals *Totals
 	// Name is a short op label for the per-call log line.
 	Name string
 	// Stream logs events live as they arrive.
@@ -128,21 +135,32 @@ type Request struct {
 // Result is the provider-agnostic outcome. Fields a provider doesn't report
 // are zero (e.g. Codex reports no cost).
 type Result struct {
-	Provider     Provider
-	Text         string
-	SessionID    string
+	Provider  Provider
+	Text      string
+	SessionID string
+	// CostUSD and the token counts are this run's (or session turn's) own.
+	// For a Claude run resuming a session without Request.ResumeTotals, they
+	// are the session's running totals, as the CLI reports them.
 	CostUSD      float64
 	InputTokens  int
 	OutputTokens int
 	CachedTokens int
+	// SessionTotals is the Claude session's running totals as of this run,
+	// the earlier runs included, as the CLI keeps them: pass it as
+	// Request.ResumeTotals when resuming the session. Zero for Codex.
+	SessionTotals Totals
 }
+
+// Totals is a Claude session's cost and token totals; see claude.Totals.
+type Totals = claude.Totals
 
 // Run routes the request to the selected provider and returns a normalized
 // Result.
 func Run(req Request) (Result, error) {
 	switch req.Provider {
 	case Claude:
-		out, err := claude.Run(req.Dir, claudeOpts(req))
+		opts := claudeOpts(req)
+		out, err := claude.Run(req.Dir, opts)
 		if err != nil {
 			return Result{}, err
 		}
@@ -150,6 +168,7 @@ func Run(req Request) (Result, error) {
 		if err != nil {
 			return Result{}, fmt.Errorf("parsing claude output: %w", err)
 		}
+		parsed.OwnTotals, parsed.SessionTotals = claude.SplitTotals(parsed, opts.ResumeTotals)
 		return claudeResult(parsed), nil
 	case Codex:
 		text, result, err := codex.Run(req.Dir, codexOpts(req))
@@ -210,6 +229,7 @@ func claudeOpts(req Request) claude.RunOpts {
 		ModelID:             model,
 		Stream:              req.Stream,
 		ResumeSessionID:     req.ResumeID,
+		ResumeTotals:        resumeTotals(req),
 		LogWriter:           req.LogWriter,
 		Stderr:              req.Stderr,
 		Env:                 req.Env,
@@ -250,15 +270,25 @@ func codexOpts(req Request) codex.RunOpts {
 	return opts
 }
 
+// resumeTotals is req.ResumeTotals when req resumes a session, else nil.
+func resumeTotals(req Request) *Totals {
+	if req.ResumeID == "" {
+		return nil
+	}
+	return req.ResumeTotals
+}
+
+// claudeResult reports r's own figures (OwnTotals) as the run's.
 func claudeResult(r *claude.RunResult) Result {
 	return Result{
-		Provider:     Claude,
-		Text:         r.Result,
-		SessionID:    r.SessionID,
-		CostUSD:      r.TotalCostUSD,
-		InputTokens:  r.Usage.InputTokens,
-		OutputTokens: r.Usage.OutputTokens,
-		CachedTokens: r.Usage.CacheReadInputTokens,
+		Provider:      Claude,
+		Text:          r.Result,
+		SessionID:     r.SessionID,
+		CostUSD:       r.OwnTotals.CostUSD,
+		InputTokens:   r.OwnTotals.InputTokens,
+		OutputTokens:  r.OwnTotals.OutputTokens,
+		CachedTokens:  r.OwnTotals.CacheReadTokens,
+		SessionTotals: r.SessionTotals,
 	}
 }
 
