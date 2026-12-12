@@ -42,7 +42,7 @@ func validateMCPServers(servers map[string]MCPServer) error {
 		s := servers[name]
 		if s.Type == "" || s.Type == "stdio" {
 			if s.URL != "" {
-				return fmt.Errorf("MCP server %q has a url but no type (http, sse, ...): without a type it is a stdio server", name)
+				return fmt.Errorf("MCP server %q is a stdio server (type %q) but has a url: give it a type (http, sse, ...) or a command instead", name, s.Type)
 			}
 			if s.Command == "" {
 				return fmt.Errorf("MCP server %q has no command", name)

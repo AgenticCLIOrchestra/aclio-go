@@ -189,6 +189,7 @@ func TestBuildArgsRejectsBadMCPServers(t *testing.T) {
 		{"a/b": stdio},
 		{"ok": {}},
 		{"ok": {URL: "https://example.com/mcp"}},
+		{"ok": {Type: "stdio", URL: "https://example.com/mcp"}},
 		{"ok": {Type: "http"}},
 		{"ok": {Type: "stdio"}},
 	}
