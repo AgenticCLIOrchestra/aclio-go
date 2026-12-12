@@ -73,7 +73,7 @@ triage, res, err := aclio.RunStructured[Triage](aclio.Request{
 })
 ```
 
-The `Request` common fields (`Prompt`, `Model`, `ResumeID` and `ResumeTotals`, `Name`, `Stream`, `JSONSchema`) map to each provider's equivalent. Provider-only knobs ride along without leaving this layer via `Request.ClaudeOpts` / `Request.CodexOpts` (only their *non-shared* fields are consulted — e.g. Claude `AllowedTools` / `DisallowedTools`, Codex `Sandbox`). `aclio.SetLogWriter(w)` redirects logging for every provider at once; `Request.LogWriter` (or `RunOpts.LogWriter` in the provider packages) sends one call's lines to its own writer instead, so concurrent calls don't have to share a sink. `SetLogWriter` is safe to call while runs are in flight. The CLI's own stderr (its warnings and errors) goes to `os.Stderr` unless `Request.Stderr` (or `RunOpts.Stderr`) sends it elsewhere. `Request.Env` (or `RunOpts.Env`) adds `KEY=VALUE` entries to one call's CLI environment, over the host's, so concurrent calls can each carry their own API key without touching the process environment; it is never written to the debug dumps. To change what gets logged rather than where, use an event handler; see [stream](#stream).
+The `Request` common fields (`Prompt`, `Model`, `ResumeID` and `ResumeTotals`, `Name`, `Stream`, `JSONSchema`) map to each provider's equivalent. Provider-only knobs ride along without leaving this layer via `Request.ClaudeOpts` / `Request.CodexOpts` (only their *non-shared* fields are consulted — e.g. Claude `AllowedTools` / `DisallowedTools`, Codex `Sandbox`). `aclio.SetLogWriter(w)` redirects logging for every provider at once; `Request.LogWriter` (or `RunOpts.LogWriter` in the provider packages) sends one call's lines to its own writer instead, so concurrent calls don't have to share a sink. `SetLogWriter` is safe to call while runs are in flight. The CLI's own stderr (its warnings and errors) goes to `os.Stderr` unless `Request.Stderr` (or `RunOpts.Stderr`) sends it elsewhere. `Request.Env` (or `RunOpts.Env`) adds `KEY=VALUE` entries to one call's CLI environment, over the host's, so concurrent calls can each carry their own API key without touching the process environment; it is never written to the debug dumps. To change what gets logged rather than where, use an event handler; see [stream](#stream). `Request.MCPServers` and `Request.StrictMCPConfig` give a Claude run (or each process of a Claude session) MCP servers of your own; see [MCP servers](#mcp-servers). They are Claude only for now: a Codex request setting either is an error.
 
 ### Sessions
 
@@ -141,9 +141,28 @@ triage, result, err := claude.SendStructured[Triage](s, "Now triage it.") // sch
 // result.TurnCostUSD (result.OwnTotals) is this turn's own; result.TotalCostUSD is the session's running total
 ```
 
-`opts` configures the whole session as it would one `Run` (model, `JsonSchema` for every turn, tools, system prompt file, `MaxTurns` per turn, `ResumeSessionID` / `ForkSession`, `ResumeTotals` to seed the session's totals, and the log writer, stderr, event handler factory and `TempDir` used by each turn); `Prompt` must be empty and `Stream` is implied. Each turn is logged and dumped like one `Run`: a `[start]` line, the stream events, a `[cache]` line with the turn's own figures (and the session's totals, from the second turn or when resuming with `ResumeTotals`), and debug files under its own stamp. One turn runs at a time: a concurrent `Send` returns `claude.ErrSessionBusy`. A turn the CLI reports as failed is an error, with the CLI's detail from `RunResult.Errors`; `RunResult.TerminalReason` says how a turn ended.
+`opts` configures the whole session as it would one `Run` (model, `JsonSchema` for every turn, tools, system prompt file, `MaxTurns` per turn, `ResumeSessionID` / `ForkSession`, `ResumeTotals` to seed the session's totals, `Env`, `MCPServers` and `StrictMCPConfig`, and the log writer, stderr, event handler factory and `TempDir` used by each turn); `Prompt` must be empty and `Stream` is implied. Each turn is logged and dumped like one `Run`: a `[start]` line, the stream events, a `[cache]` line with the turn's own figures (and the session's totals, from the second turn or when resuming with `ResumeTotals`), and debug files under its own stamp. One turn runs at a time: a concurrent `Send` returns `claude.ErrSessionBusy`. A turn the CLI reports as failed is an error, with the CLI's detail from `RunResult.Errors`; `RunResult.TerminalReason` says how a turn ended.
 
 `claude.Interrupt(s)` asks the CLI to stop the turn in flight (safe from another goroutine); the interrupted `Send` returns an error wrapping `ErrInterrupted` and the session stays usable. `claude.SessionID(s)` is the conversation's id, for `ResumeSessionID`. Once the process is gone (it exited, was killed, or `Close` ran), `Send` returns an error wrapping `claude.ErrSessionEnded`; to carry on, `Start` a new session resuming `SessionID(s)`. `Close` closes the CLI's stdin so it finishes a turn in flight and exits, escalating to SIGINT and then SIGKILL if it takes too long.
+
+#### MCP servers
+
+`RunOpts.MCPServers` gives a run (or each process of a session) MCP servers of your own, so the agent can call their tools mid-run as `mcp__<server>__<tool>`; let it with `AllowedTools` (e.g. `mcp__gh__*` for all of a server's tools, `mcp__gh__get_*` for some):
+
+```go
+out, err := claude.Run("/abs/workdir", claude.RunOpts{
+    Prompt:       "Triage issue 123 of acme/widgets.",
+    ModelID:      claude.Sonnet,
+    AllowedTools: []string{"mcp__gh__*"},
+    MCPServers: map[string]claude.MCPServer{
+        "gh":   {Command: "/abs/gh-mcp", Args: []string{"--read-only"}, Env: map[string]string{"GH_TOKEN": "${GH_TOKEN}"}}, // stdio
+        "docs": {Type: "http", URL: "https://docs.example.com/mcp", Headers: map[string]string{"Authorization": "Bearer ${DOCS_TOKEN}"}},
+    },
+    Env: []string{"GH_TOKEN=" + ghToken, "DOCS_TOKEN=" + docsToken},
+})
+```
+
+The servers are written in Claude Code's `{"mcpServers": {...}}` shape to a temporary file in the OS temp dir that only the owner can read (mode 0600), passed with `--mcp-config` and removed when the run ends (a session: when its process exits or `Close` runs). They are never logged — the `[start]` line lists their names as `mcp_servers=docs,gh` — nor written to the `TempDir` dumps. The CLI expands `${VAR}` and `${VAR:-default}` in `command`, `args`, `env`, `url` and `headers` from its environment, so the preferred pattern keeps secrets out of the file, as above, with the values in `RunOpts.Env`; mind that a literal `${...}` in a value gets expanded too. Server names may hold letters, digits, `_` and `-` (no `__`, no trailing `_`, so tool names stay unambiguous); a remote server needs a `Type` (`http`, `sse`, ...) next to its `URL`, a stdio one a `Command`. With servers given, `--strict-mcp-config` makes the CLI load only them, never the user's or the project's (`.mcp.json`, `~/.claude.json`, plugins); set `RunOpts.StrictMCPConfig` to `false` to load those as well, or to `true` to load none of them even without servers.
 
 Set `RunOpts.TempDir` to dump each call's settings/prompt/output/error for debugging — files are named `{stamp}-{name}-{kind}` with one millisecond-precise stamp per call, so repeated calls never overwrite each other and `ls` lists them chronologically.
 

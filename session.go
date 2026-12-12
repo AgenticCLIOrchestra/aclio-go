@@ -39,7 +39,8 @@ type Session struct {
 
 // StartSession checks req and returns a session for it. req configures every
 // turn: Provider, Dir, Model, Name, Stream (implied for Claude), LogWriter,
-// Stderr, Env, EventHandlerFactory and the provider extras; ResumeID picks up an
+// Stderr, Env, MCPServers and StrictMCPConfig (Claude only),
+// EventHandlerFactory and the provider extras; ResumeID picks up an
 // existing conversation (and ClaudeOpts.ForkSession forks it), and
 // ResumeTotals gives its totals so far (the last Result's SessionTotals), so
 // that the first Claude turn's cost is its own. req.Prompt must be empty —
@@ -53,7 +54,11 @@ func StartSession(req Request) (*Session, error) {
 		return nil, errors.New("aclio: StartSession takes no Prompt; send it with Send")
 	}
 	switch req.Provider {
-	case Claude, Codex:
+	case Claude:
+	case Codex:
+		if err := checkCodex(req); err != nil {
+			return nil, err
+		}
 	default:
 		return nil, fmt.Errorf("unknown provider %q", req.Provider)
 	}

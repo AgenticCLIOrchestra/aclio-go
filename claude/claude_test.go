@@ -1,6 +1,9 @@
 package claude
 
 import (
+	"errors"
+	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -33,6 +36,7 @@ func TestIsValidAllowedTool(t *testing.T) {
 	valid := []string{
 		"Bash", "Read", "WebFetch", "Bash(git status)", "WebFetch(domain:example.com)",
 		"mcp__github", "mcp__github__get_issue",
+		"mcp__brave-search__search", "mcp__my-server__*", "mcp__github__get_*",
 	}
 	for _, tool := range valid {
 		if !isValidAllowedTool(tool) {
@@ -40,7 +44,7 @@ func TestIsValidAllowedTool(t *testing.T) {
 		}
 	}
 
-	invalid := []string{"", "--allowedTools", "Bash git", "1Bash", "-Bash"}
+	invalid := []string{"", "--allowedTools", "Bash git", "1Bash", "-Bash", "*", "mcp__a b__c"}
 	for _, tool := range invalid {
 		if isValidAllowedTool(tool) {
 			t.Errorf("isValidAllowedTool(%q) = true, want false", tool)
@@ -165,5 +169,122 @@ func TestLogStart(t *testing.T) {
 	})
 	if !strings.HasPrefix(got, "[claude] [start] ") || !strings.Contains(got, "op=unnamed") {
 		t.Errorf("blank name should log bare [claude] [start] with op=unnamed, got %q", got)
+	}
+}
+
+// TestBuildArgsRejectsBadMCPServers — names that could smuggle a flag or
+// make mcp__<server>__<tool> ambiguous, and configurations the CLI would
+// reject, fail before anything is spawned.
+func TestBuildArgsRejectsBadMCPServers(t *testing.T) {
+	stdio := MCPServer{Command: "srv"}
+	bad := []map[string]MCPServer{
+		{"": stdio},
+		{"-x": stdio},
+		{"--mcp-config": stdio},
+		{"_x": stdio},
+		{"a__b": stdio},
+		{"a_": stdio},
+		{"a b": stdio},
+		{"a.b": stdio},
+		{"a/b": stdio},
+		{"ok": {}},
+		{"ok": {URL: "https://example.com/mcp"}},
+		{"ok": {Type: "stdio", URL: "https://example.com/mcp"}},
+		{"ok": {Type: "http"}},
+		{"ok": {Type: "stdio"}},
+	}
+	for _, servers := range bad {
+		if _, err := buildArgs(RunOpts{ModelID: Sonnet, MCPServers: servers}); err == nil {
+			t.Errorf("buildArgs accepted MCP servers %+v", servers)
+		}
+	}
+
+	good := map[string]MCPServer{
+		"github":       {Command: "gh-mcp", Args: []string{"--read-only"}},
+		"brave-search": {Type: "stdio", Command: "brave"},
+		"a_b-2":        {Type: "http", URL: "https://example.com/mcp"},
+		"9":            {Type: "sse", URL: "https://example.com/sse"},
+	}
+	if _, err := buildArgs(RunOpts{ModelID: Sonnet, MCPServers: good}); err != nil {
+		t.Errorf("buildArgs rejected good MCP servers: %v", err)
+	}
+}
+
+// TestMCPArgs — --mcp-config takes the written file; --strict-mcp-config
+// follows by default when servers are given, and StrictMCPConfig overrides
+// that either way.
+func TestMCPArgs(t *testing.T) {
+	servers := map[string]MCPServer{"gh": {Command: "gh-mcp"}}
+	yes, no := true, false
+	cases := []struct {
+		opts RunOpts
+		path string
+		want string
+	}{
+		{RunOpts{}, "", ""},
+		{RunOpts{MCPServers: servers}, "/tmp/c.json", "--mcp-config /tmp/c.json --strict-mcp-config"},
+		{RunOpts{MCPServers: servers, StrictMCPConfig: &no}, "/tmp/c.json", "--mcp-config /tmp/c.json"},
+		{RunOpts{MCPServers: servers, StrictMCPConfig: &yes}, "/tmp/c.json", "--mcp-config /tmp/c.json --strict-mcp-config"},
+		{RunOpts{StrictMCPConfig: &yes}, "", "--strict-mcp-config"},
+		{RunOpts{StrictMCPConfig: &no}, "", ""},
+	}
+	for _, c := range cases {
+		if got := strings.Join(mcpArgs(c.opts, c.path), " "); got != c.want {
+			t.Errorf("mcpArgs(%+v, %q) = %q, want %q", c.opts, c.path, got, c.want)
+		}
+	}
+}
+
+// TestWriteMCPConfig — the file is Claude Code's {"mcpServers": ...} shape,
+// readable by the owner only, and gone after cleanup.
+func TestWriteMCPConfig(t *testing.T) {
+	path, cleanup, err := writeMCPConfig(nil)
+	if err != nil || path != "" {
+		t.Fatalf("no servers: path = %q, err = %v", path, err)
+	}
+	cleanup()
+
+	servers := map[string]MCPServer{
+		"gh":  {Command: "gh-mcp", Args: []string{"--read-only"}, Env: map[string]string{"GH_TOKEN": "secret-token"}},
+		"web": {Type: "http", URL: "https://example.com/mcp", Headers: map[string]string{"Authorization": "Bearer ${TOKEN}"}},
+	}
+	path, cleanup, err = writeMCPConfig(servers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v, want 0600", info.Mode().Perm())
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"mcpServers":{"gh":{"command":"gh-mcp","args":["--read-only"],"env":{"GH_TOKEN":"secret-token"}},` +
+		`"web":{"type":"http","url":"https://example.com/mcp","headers":{"Authorization":"Bearer ${TOKEN}"}}}}`
+	if string(data) != want {
+		t.Errorf("config = %s, want %s", data, want)
+	}
+	cleanup()
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("config still there after cleanup (stat: %v)", err)
+	}
+}
+
+// TestLogStartMCPServers — the [start] line names the MCP servers, never
+// their configurations.
+func TestLogStartMCPServers(t *testing.T) {
+	got := captureLog(t, "[claude]", func(l cliexec.Logger) {
+		logStart(RunOpts{ModelID: Sonnet, MCPServers: map[string]MCPServer{
+			"web": {Type: "http", URL: "https://example.com", Headers: map[string]string{"X-Key": "secret"}},
+			"gh":  {Command: "gh-mcp"},
+		}}, l)
+	})
+	want := "[claude] [start] op=unnamed model=" + string(Sonnet) + " prompt_chars=0 mcp_servers=gh,web\n"
+	if got != want {
+		t.Errorf("logStart wrote %q, want %q", got, want)
 	}
 }

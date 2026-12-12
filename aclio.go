@@ -22,6 +22,7 @@
 package aclio
 
 import (
+	"errors"
 	"fmt"
 	"io"
 
@@ -78,7 +79,8 @@ func SetEventHandlerFactory(h EventHandlerFactory) { cliexec.SetEventHandlerFact
 // provider's equivalent; provider-specific extras ride along in ClaudeOpts /
 // CodexOpts (only the non-shared fields of those are consulted — Prompt,
 // Model, schema, resume id and totals, name, streaming, the log writer,
-// stderr, env and the event handler always come from this Request).
+// stderr, env, the MCP servers and the event handler always come from this
+// Request).
 type Request struct {
 	Provider Provider
 	Dir      string
@@ -117,6 +119,18 @@ type Request struct {
 	// give concurrent calls their own API key without changing the process
 	// environment. It is never written to the debug dumps.
 	Env []string
+	// MCPServers maps a server name to its configuration: the MCP servers
+	// the agent may use during this call (a session: in each process it
+	// starts), calling their tools as mcp__<name>__<tool> when
+	// ClaudeOpts.AllowedTools lets it. See claude.RunOpts.MCPServers: they
+	// go to the CLI in a temporary file only the owner can read, removed
+	// afterwards, and are never logged or dumped. Claude only for now: a
+	// Codex request with MCPServers or StrictMCPConfig set is an error.
+	MCPServers map[string]MCPServer
+	// StrictMCPConfig makes the CLI load only MCPServers, none of the
+	// user's or the project's own; nil means strict whenever MCPServers is
+	// set. See claude.RunOpts.StrictMCPConfig.
+	StrictMCPConfig *bool
 	// EventHandlerFactory is called once at the start of this call and
 	// returns the handler that sees, and may change, every line logged for it
 	// (see the stream package). nil uses the process-wide factory set by
@@ -162,6 +176,18 @@ type Result struct {
 // Totals is a Claude session's cost and token totals; see claude.Totals.
 type Totals = claude.Totals
 
+// MCPServer is one MCP server's configuration; see claude.MCPServer.
+type MCPServer = claude.MCPServer
+
+// checkCodex rejects the shared fields Codex doesn't support yet, rather than
+// run without them.
+func checkCodex(req Request) error {
+	if len(req.MCPServers) > 0 || req.StrictMCPConfig != nil {
+		return errors.New("aclio: MCPServers and StrictMCPConfig are supported for Claude only")
+	}
+	return nil
+}
+
 // Run routes the request to the selected provider and returns a normalized
 // Result.
 func Run(req Request) (Result, error) {
@@ -179,6 +205,9 @@ func Run(req Request) (Result, error) {
 		parsed.OwnTotals, parsed.SessionTotals = claude.SplitTotals(parsed, opts.ResumeTotals)
 		return claudeResult(parsed), nil
 	case Codex:
+		if err := checkCodex(req); err != nil {
+			return Result{}, err
+		}
 		text, result, err := codex.Run(req.Dir, codexOpts(req))
 		if err != nil {
 			return Result{}, err
@@ -213,6 +242,9 @@ func RunStructured[T any](req Request) (T, Result, error) {
 		}
 		return v, claudeResult(parsed), nil
 	case Codex:
+		if err := checkCodex(req); err != nil {
+			return zero, Result{}, err
+		}
 		v, result, err := codex.RunStructured[T](req.Dir, codexOpts(req))
 		if err != nil {
 			return zero, Result{}, err
@@ -241,6 +273,8 @@ func claudeOpts(req Request) claude.RunOpts {
 		LogWriter:           req.LogWriter,
 		Stderr:              req.Stderr,
 		Env:                 req.Env,
+		MCPServers:          req.MCPServers,
+		StrictMCPConfig:     req.StrictMCPConfig,
 		EventHandlerFactory: req.EventHandlerFactory,
 	}
 	if e := req.ClaudeOpts; e != nil {
