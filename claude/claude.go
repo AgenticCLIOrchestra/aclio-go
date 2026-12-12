@@ -250,8 +250,8 @@ func resumeTotals(opts RunOpts) *Totals {
 // the run's or the turn's own figures. When the session's running totals
 // differ from those (a session's later turns, a run resuming with
 // ResumeTotals), they follow as session_* fields. The 1h and 5m split of
-// cache writes is the CLI's as reported, which for a resumed Run covers the
-// whole session.
+// cache writes is the run's or turn's own too, with the session's as
+// session_1h and session_5m.
 func logUsage(logger cliexec.Logger, name string, parsed *RunResult) {
 	op := name
 	if op == "" {
@@ -272,16 +272,18 @@ func logUsage(logger cliexec.Logger, name string, parsed *RunResult) {
 		own.OutputTokens,
 		own.CacheReadTokens,
 		own.CacheCreationTokens,
-		u.CacheCreation.Ephemeral1hInputTokens,
-		u.CacheCreation.Ephemeral5mInputTokens,
+		own.CacheCreation1hTokens,
+		own.CacheCreation5mTokens,
 		own.CostUSD,
 	)
 	if session != own {
-		line += fmt.Sprintf(" session_in=%d session_out=%d session_cache_read=%d session_cache_write=%d session_cost_usd=%.4f",
+		line += fmt.Sprintf(" session_in=%d session_out=%d session_cache_read=%d session_cache_write=%d session_1h=%d session_5m=%d session_cost_usd=%.4f",
 			session.InputTokens,
 			session.OutputTokens,
 			session.CacheReadTokens,
 			session.CacheCreationTokens,
+			session.CacheCreation1hTokens,
+			session.CacheCreation5mTokens,
 			session.CostUSD,
 		)
 	}

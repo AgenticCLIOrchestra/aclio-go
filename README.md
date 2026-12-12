@@ -43,7 +43,9 @@ res, err := aclio.Run(aclio.Request{
     Prompt:   "Summarize the open TODOs in this repo.",
     Stream:   true,
 })
-// res.Text, res.SessionID, res.CostUSD, res.InputTokens, res.OutputTokens, res.SessionTotals
+// res.Text, res.SessionID, res.CostUSD, res.InputTokens, res.OutputTokens,
+// res.CachedTokens, res.CacheCreationTokens (split: res.CacheCreation1hTokens,
+// res.CacheCreation5mTokens), res.SessionTotals
 ```
 
 Resuming a Claude session (`ResumeID`) reports the session's running cost and token counts, the earlier runs included: since Claude Code 2.1.277 the CLI restores a resumed (or forked) session's totals. To get the run's own figures, pass the previous result's `SessionTotals` as `Request.ResumeTotals`; `res.CostUSD` and the token counts are then this run's own, and `res.SessionTotals` is what to pass to the next resume:
@@ -158,7 +160,7 @@ With `Stream: true`, every event the CLI emits is logged to the shared writer as
 | `[claude] [system] init` | The init handshake, collapsed to a marker |
 | `[claude] [system] <raw>` | Any other system subtype (e.g. `rate_limit_event`), passed through raw so nothing operationally interesting is dropped |
 | `[claude] [<type>]` / `[claude] [<type>] [<subtype>]` | An event type this library doesn't specially render |
-| `[claude] [cache] op=… in=… out=… cache_read=… cost_usd=…` | Per-run metrics line (both stream and non-stream modes): the run's own figures, followed by `session_in=… session_out=… session_cache_read=… session_cache_write=… session_cost_usd=…` when the session's totals differ from them (a resume with `ResumeTotals`, a session's later turns). A resumed run without `ResumeTotals` shows the session's running totals |
+| `[claude] [cache] op=… in=… out=… cache_read=… cache_write=… 1h=… 5m=… cost_usd=…` | Per-run metrics line (both stream and non-stream modes): the run's own figures, cache writes split into 1-hour and 5-minute (`1h` + `5m` = `cache_write`), followed by `session_in=… session_out=… session_cache_read=… session_cache_write=… session_1h=… session_5m=… session_cost_usd=…` when the session's totals differ from them (a resume with `ResumeTotals`, a session's later turns). A resumed run without `ResumeTotals` shows the session's running totals |
 
 Malformed lines are skipped silently. This is the human-facing stream; if you need machine-readable events, consume `--output-format stream-json` directly.
 
