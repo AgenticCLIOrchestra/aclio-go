@@ -41,52 +41,70 @@ func reportedTotals(r *RunResult) Totals {
 //
 // With prior nil, both are the figures r reports: a new session's are the
 // run's own, a resumed or forked one's are the session's running totals.
-// Otherwise, if every reported figure is at least prior's, the CLI restored
-// the session's totals: each own figure is the reported one less prior's, and
-// the session totals are the reported ones. If any reported figure is below
-// prior's, the CLI is taken not to have restored them (a CLI older than
-// 2.1.277, which starts a resumed session's totals at zero, or a previous
-// process that died before saving its totals): the reported figures are the
-// run's own and the session totals are prior's plus them. This is a best
-// effort: an older CLI's run that reports every figure at or above prior's
-// can't be told apart from a restored one. Likewise, a prior with
-// CacheCreationTokens but no 1h/5m split (saved before Totals had one) makes
-// the run's own split the session's whole one: the own 1h and 5m figures add
-// up to the own CacheCreationTokens only when prior's do. A prior saved from a
-// CLI older than 2.1.152 breaks the sum the other way: that CLI reported
-// cache_creation_input_tokens as 0 when the API gave cache writes only in the
-// nested split, so the own split can exceed the own CacheCreationTokens.
+//
+// Otherwise the cost and the token counts are split each on their own, since
+// the CLI doesn't treat them alike: a resumed run's total_cost_usd is the
+// session's running total (the earlier spend restored), while its usage may
+// be the session's running totals (as Claude Code 2.1.346 reported them) or
+// the run's alone (as later CLIs do: a QA agent's second round reports fewer
+// output tokens than its first, at a higher total cost).
+//   - The cost: at least prior's, it is the running total, and the run's own
+//     is the difference; below prior's, the CLI didn't restore the earlier
+//     spend (a CLI older than 2.1.277, or a process that died before saving
+//     its totals), and the reported cost is the run's own.
+//   - The tokens: if every reported count is at least prior's, they are the
+//     running totals, and the run's own are the differences; if any is
+//     below, they are the run's own, and the session's are prior's plus them.
+//
+// This is a best effort: a run whose own token counts all happen to be at or
+// above the session's so far can't be told apart from running totals.
+// Likewise, a prior with CacheCreationTokens but no 1h/5m split (saved before
+// Totals had one) makes the run's own split the session's whole one: the own
+// 1h and 5m figures add up to the own CacheCreationTokens only when prior's
+// do. A prior saved from a CLI older than 2.1.152 breaks the sum the other
+// way: that CLI reported cache_creation_input_tokens as 0 when the API gave
+// cache writes only in the nested split, so the own split can exceed the own
+// CacheCreationTokens.
 func SplitTotals(r *RunResult, prior *Totals) (own, session Totals) {
 	reported := reportedTotals(r)
 	if prior == nil {
 		return reported, reported
 	}
-	if reported.CostUSD < prior.CostUSD ||
-		reported.InputTokens < prior.InputTokens ||
-		reported.OutputTokens < prior.OutputTokens ||
-		reported.CacheReadTokens < prior.CacheReadTokens ||
-		reported.CacheCreationTokens < prior.CacheCreationTokens ||
-		reported.CacheCreation1hTokens < prior.CacheCreation1hTokens ||
-		reported.CacheCreation5mTokens < prior.CacheCreation5mTokens {
-		return reported, Totals{
-			CostUSD:               prior.CostUSD + reported.CostUSD,
-			InputTokens:           prior.InputTokens + reported.InputTokens,
-			OutputTokens:          prior.OutputTokens + reported.OutputTokens,
-			CacheReadTokens:       prior.CacheReadTokens + reported.CacheReadTokens,
-			CacheCreationTokens:   prior.CacheCreationTokens + reported.CacheCreationTokens,
-			CacheCreation1hTokens: prior.CacheCreation1hTokens + reported.CacheCreation1hTokens,
-			CacheCreation5mTokens: prior.CacheCreation5mTokens + reported.CacheCreation5mTokens,
-		}
+	own.CostUSD, session.CostUSD = splitCost(reported.CostUSD, prior.CostUSD)
+	runningTokens := reported.InputTokens >= prior.InputTokens &&
+		reported.OutputTokens >= prior.OutputTokens &&
+		reported.CacheReadTokens >= prior.CacheReadTokens &&
+		reported.CacheCreationTokens >= prior.CacheCreationTokens &&
+		reported.CacheCreation1hTokens >= prior.CacheCreation1hTokens &&
+		reported.CacheCreation5mTokens >= prior.CacheCreation5mTokens
+	if runningTokens {
+		own.InputTokens = reported.InputTokens - prior.InputTokens
+		own.OutputTokens = reported.OutputTokens - prior.OutputTokens
+		own.CacheReadTokens = reported.CacheReadTokens - prior.CacheReadTokens
+		own.CacheCreationTokens = reported.CacheCreationTokens - prior.CacheCreationTokens
+		own.CacheCreation1hTokens = reported.CacheCreation1hTokens - prior.CacheCreation1hTokens
+		own.CacheCreation5mTokens = reported.CacheCreation5mTokens - prior.CacheCreation5mTokens
+		session.InputTokens = reported.InputTokens
+		session.OutputTokens = reported.OutputTokens
+		session.CacheReadTokens = reported.CacheReadTokens
+		session.CacheCreationTokens = reported.CacheCreationTokens
+		session.CacheCreation1hTokens = reported.CacheCreation1hTokens
+		session.CacheCreation5mTokens = reported.CacheCreation5mTokens
+		return own, session
 	}
-	return Totals{
-		CostUSD:               reported.CostUSD - prior.CostUSD,
-		InputTokens:           reported.InputTokens - prior.InputTokens,
-		OutputTokens:          reported.OutputTokens - prior.OutputTokens,
-		CacheReadTokens:       reported.CacheReadTokens - prior.CacheReadTokens,
-		CacheCreationTokens:   reported.CacheCreationTokens - prior.CacheCreationTokens,
-		CacheCreation1hTokens: reported.CacheCreation1hTokens - prior.CacheCreation1hTokens,
-		CacheCreation5mTokens: reported.CacheCreation5mTokens - prior.CacheCreation5mTokens,
-	}, reported
+	own.InputTokens = reported.InputTokens
+	own.OutputTokens = reported.OutputTokens
+	own.CacheReadTokens = reported.CacheReadTokens
+	own.CacheCreationTokens = reported.CacheCreationTokens
+	own.CacheCreation1hTokens = reported.CacheCreation1hTokens
+	own.CacheCreation5mTokens = reported.CacheCreation5mTokens
+	session.InputTokens = prior.InputTokens + own.InputTokens
+	session.OutputTokens = prior.OutputTokens + own.OutputTokens
+	session.CacheReadTokens = prior.CacheReadTokens + own.CacheReadTokens
+	session.CacheCreationTokens = prior.CacheCreationTokens + own.CacheCreationTokens
+	session.CacheCreation1hTokens = prior.CacheCreation1hTokens + own.CacheCreation1hTokens
+	session.CacheCreation5mTokens = prior.CacheCreation5mTokens + own.CacheCreation5mTokens
+	return own, session
 }
 
 // splitTurnTotals splits the figures of a session turn's result r, given
