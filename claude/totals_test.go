@@ -73,9 +73,9 @@ func TestSplitTotalsWithoutPrior(t *testing.T) {
 	}
 }
 
-// Any reported figure below the prior one (an older CLI starting resumed totals
-// at zero, or a process that died before saving them) makes all reported figures the run's own, never
-// a negative difference.
+// A reported cost below prior's (an older CLI starting resumed totals at
+// zero, or a process that died before saving them) is the run's own, never a
+// negative difference; so are token counts any of which is below prior's.
 func TestSplitTotalsBelowPrior(t *testing.T) {
 	r, err := ParseResult(`{"type":"result","total_cost_usd":0.001,"usage":{"input_tokens":5,"output_tokens":4,"cache_read_input_tokens":100}}`)
 	if err != nil {
@@ -90,8 +90,9 @@ func TestSplitTotalsBelowPrior(t *testing.T) {
 	}
 }
 
-// A cache-write split below prior's counts like any other figure: the
-// reported figures are the run's own.
+// A cache-write split below prior's counts like any other token figure: the
+// reported tokens are the run's own. The cost, above prior's, is still the
+// session's running total.
 func TestSplitTotalsSplitBelowPrior(t *testing.T) {
 	r, err := ParseResult(`{"type":"result","total_cost_usd":0.01,"usage":{"input_tokens":5,"output_tokens":4,"cache_creation_input_tokens":300,"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":300}}}`)
 	if err != nil {
@@ -99,9 +100,36 @@ func TestSplitTotalsSplitBelowPrior(t *testing.T) {
 	}
 	prior := &Totals{CostUSD: 0.005, InputTokens: 2, OutputTokens: 3, CacheCreationTokens: 200, CacheCreation1hTokens: 200}
 	own, session := SplitTotals(r, prior)
-	wantOwn := Totals{CostUSD: 0.01, InputTokens: 5, OutputTokens: 4, CacheCreationTokens: 300, CacheCreation5mTokens: 300}
-	wantSession := Totals{CostUSD: 0.015, InputTokens: 7, OutputTokens: 7, CacheCreationTokens: 500, CacheCreation1hTokens: 200, CacheCreation5mTokens: 300}
+	wantOwn := Totals{CostUSD: 0.005, InputTokens: 5, OutputTokens: 4, CacheCreationTokens: 300, CacheCreation5mTokens: 300}
+	wantSession := Totals{CostUSD: 0.01, InputTokens: 7, OutputTokens: 7, CacheCreationTokens: 500, CacheCreation1hTokens: 200, CacheCreation5mTokens: 300}
 	if !sameTotals(own, wantOwn) || !sameTotals(session, wantSession) {
 		t.Errorf("own = %+v, session = %+v; want %+v, %+v", own, session, wantOwn, wantSession)
+	}
+}
+
+// The CLI as the orchestrator's QA agent ran it on 12 December 2026
+// (ACLIOAPP-10, rounds 1 and 2 of one session): the second round, resuming
+// the first's session, reports the session's running cost but its own
+// tokens (fewer output tokens than the first round's). Its own cost is the
+// difference, $0.2695, which its tokens price at too; it used to be the
+// running total, $0.8359, and a run of rounds added the totals up.
+func TestSplitTotalsRunningCostOwnTokens(t *testing.T) {
+	first, err := ParseResult(`{"type":"result","session_id":"S","total_cost_usd":0.5664,"usage":{"input_tokens":24,"output_tokens":8190,"cache_read_input_tokens":449890,"cache_creation_input_tokens":39070,"cache_creation":{"ephemeral_1h_input_tokens":39070,"ephemeral_5m_input_tokens":0}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, prior := SplitTotals(first, nil)
+	second, err := ParseResult(`{"type":"result","session_id":"S","total_cost_usd":0.8359,"usage":{"input_tokens":16,"output_tokens":3950,"cache_read_input_tokens":455339,"cache_creation_input_tokens":12421,"cache_creation":{"ephemeral_1h_input_tokens":12421,"ephemeral_5m_input_tokens":0}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, session := SplitTotals(second, &prior)
+	wantOwn := Totals{CostUSD: 0.2695, InputTokens: 16, OutputTokens: 3950, CacheReadTokens: 455339, CacheCreationTokens: 12421, CacheCreation1hTokens: 12421}
+	wantSession := Totals{CostUSD: 0.8359, InputTokens: 40, OutputTokens: 12140, CacheReadTokens: 905229, CacheCreationTokens: 51491, CacheCreation1hTokens: 51491}
+	if !sameTotals(own, wantOwn) || !sameTotals(session, wantSession) {
+		t.Errorf("own = %+v, session = %+v; want %+v, %+v", own, session, wantOwn, wantSession)
+	}
+	if r := withTotals(second, &prior); math.Abs(r.TurnCostUSD-0.2695) > 1e-9 {
+		t.Errorf("TurnCostUSD = %v, want the round's own 0.2695", r.TurnCostUSD)
 	}
 }

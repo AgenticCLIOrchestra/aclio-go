@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.1] - 2026-12-13
+
+### Fixed
+- A resumed one-shot run's own cost is its own again, not the session's running total: `claude.SplitTotals` splits the cost and the token counts each on their own. The CLI reports a resumed run's `total_cost_usd` as the session's running total, but its usage as the run's own (fewer output tokens than the run before, at a higher total cost), and one token count below the prior's made all the figures the run's own, the cost included: each round of a resumed session (e.g. the orchestrator's QA agent, five rounds of one session) then cost the whole session so far, and a caller summing the runs counted the first round five times (one QA run recorded at $5.34 cost $1.66). Now the cost at or above the prior's is a running total, the run's own the difference (below it, the CLI didn't restore the spend and it is the run's own), while the tokens are running totals only when every count is at or above the prior's, else the run's own, as before
+- `TestSplitTotalsRunningCostOwnTokens`, from the QA agent's two rounds; `TestSplitTotalsSplitBelowPrior` expects the cost's difference
+
 ## [0.17.0] - 2026-12-12
 
 ### Added
@@ -184,6 +190,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.17.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.14.1...v0.15.0
