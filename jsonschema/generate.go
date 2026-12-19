@@ -336,9 +336,15 @@ func addEnum(prop map[string]any, t reflect.Type, values []string) error {
 		case "integer":
 			switch t.Kind() {
 			case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-				value, err = strconv.ParseUint(v, 10, t.Bits())
+				var u uint64
+				if u, err = strconv.ParseUint(v, 10, t.Bits()); err == nil {
+					value = json.Number(strconv.FormatUint(u, 10))
+				}
 			default:
-				value, err = strconv.ParseInt(v, 10, t.Bits())
+				var n int64
+				if n, err = strconv.ParseInt(v, 10, t.Bits()); err == nil {
+					value = json.Number(strconv.FormatInt(n, 10))
+				}
 			}
 		case "number":
 			var f float64
@@ -346,7 +352,9 @@ func addEnum(prop map[string]any, t reflect.Type, values []string) error {
 			if err == nil && (math.IsNaN(f) || math.IsInf(f, 0)) {
 				err = fmt.Errorf("not finite")
 			}
-			value = f
+			// Written at t's own precision, as encoding/json writes it
+			// (0.1 for a float32, not 0.10000000149011612).
+			value = json.Number(strconv.FormatFloat(f, 'g', -1, t.Bits()))
 		default:
 			return fmt.Errorf("jsonschema: enum tag on %s, a JSON %s, which a list of tag values can't describe", t, typ)
 		}

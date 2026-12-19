@@ -59,6 +59,7 @@ type intEnum struct {
 type typedEnums struct {
 	U  uint8   `json:"u" enum:"0,255"`
 	F  float64 `json:"f" enum:"0.5,1"`
+	F3 float32 `json:"f3" enum:"0.1,0.5"`
 	B  bool    `json:"b" enum:"true"`
 	S  int     `json:"s,string" enum:"1,2"`
 	L  level   `json:"l" enum:"lvl1,lvl2"`
@@ -118,9 +119,9 @@ func TestSchemaMatchesEncodingJSON(t *testing.T) {
 			reject: `{"n":"2"}`,
 		},
 		{
-			name: "typed enums", v: &typedEnums{U: 255, F: 0.5, B: true, S: 2, L: 1, Xs: []int{2, 1}, Ss: []string{}, P: &seven},
+			name: "typed enums", v: &typedEnums{U: 255, F: 0.5, F3: 0.1, B: true, S: 2, L: 1, Xs: []int{2, 1}, Ss: []string{}, P: &seven},
 			prop: "u", want: `{"type":"integer","enum":[0,255]}`,
-			reject: `{"u":255,"f":0.5,"b":"true","s":"2","l":"lvl1","xs":[2],"Ss":[]}`,
+			reject: `{"u":255,"f":0.5,"f3":0.1,"b":"true","s":"2","l":"lvl1","xs":[2],"Ss":[]}`,
 		},
 		{
 			name: "slice enum", v: &sliceEnum{Tags: []string{"b", "a"}},
@@ -193,10 +194,11 @@ func TestSchemaMatchesEncodingJSON(t *testing.T) {
 func TestTypedEnumSchemas(t *testing.T) {
 	for d, want := range map[Dialect]string{
 		DialectClaude: `{"type":"object","additionalProperties":false,
-			"required":["u","f","b","s","l","xs","Ss"],
+			"required":["u","f","f3","b","s","l","xs","Ss"],
 			"properties":{
 				"u":{"type":"integer","enum":[0,255]},
 				"f":{"type":"number","enum":[0.5,1]},
+				"f3":{"type":"number","enum":[0.1,0.5]},
 				"b":{"type":"boolean","enum":[true]},
 				"s":{"type":"string","enum":["1","2"]},
 				"l":{"type":"string","enum":["lvl1","lvl2"]},
@@ -204,10 +206,11 @@ func TestTypedEnumSchemas(t *testing.T) {
 				"Ss":{"type":"array","items":{"type":"string"}},
 				"p":{"type":"integer","enum":[7,8]}}}`,
 		DialectOpenAIStrict: `{"type":"object","additionalProperties":false,
-			"required":["u","f","b","s","l","xs","Ss","p"],
+			"required":["u","f","f3","b","s","l","xs","Ss","p"],
 			"properties":{
 				"u":{"type":"integer","enum":[0,255]},
 				"f":{"type":"number","enum":[0.5,1]},
+				"f3":{"type":"number","enum":[0.1,0.5]},
 				"b":{"type":"boolean","enum":[true]},
 				"s":{"type":"string","enum":["1","2"]},
 				"l":{"type":"string","enum":["lvl1","lvl2"]},
@@ -282,14 +285,14 @@ func TestUnionOfTypedEnums(t *testing.T) {
 		N int `json:"n,omitempty" enum:"1,2"`
 	}
 	type b struct {
-		N int `json:"n,omitempty" enum:"2,3"`
+		N uint `json:"n,omitempty" enum:"2,3"`
 	}
 	schema, err := UnionOf(a{}, b{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	enum := schema["properties"].(map[string]any)["n"].(map[string]any)["enum"]
-	if !reflect.DeepEqual(enum, []any{int64(1), int64(2), int64(3)}) {
+	if !reflect.DeepEqual(enum, []any{json.Number("1"), json.Number("2"), json.Number("3")}) {
 		t.Errorf("enum = %#v", enum)
 	}
 }
