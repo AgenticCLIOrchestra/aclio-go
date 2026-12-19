@@ -15,6 +15,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/agenticcliorchestra/aclio-go/internal/cliexec"
 	"github.com/agenticcliorchestra/aclio-go/stream"
@@ -59,6 +60,10 @@ type RunOpts struct {
 	// -c sandbox_mode="<mode>"); empty leaves Codex on its configured default.
 	Sandbox SandboxMode `json:"sandbox"`
 	// ResumeSessionID continues a prior session (`codex exec resume <id>`).
+	// Codex takes a thread id (as RunResult.ThreadID reports it) or a thread
+	// name there. A value starting with a dash (Codex would parse a flag such
+	// as --last) or containing a control character is an error before the CLI
+	// starts.
 	ResumeSessionID string `json:"resume_session_id"`
 	// SkipGitRepoCheck maps to --skip-git-repo-check, needed to run outside a
 	// git repository.
@@ -187,6 +192,13 @@ func Run(absDir string, opts RunOpts) (string, *RunResult, error) {
 	return result.FinalText, result, nil
 }
 
+// validResumeID reports whether id is safe as `resume`'s positional, which
+// Codex reads as a thread id or a thread name: it must not start with a dash
+// (it would be parsed as a flag) or contain a control character.
+func validResumeID(id string) bool {
+	return !strings.HasPrefix(id, "-") && !strings.ContainsFunc(id, unicode.IsControl)
+}
+
 // buildArgs assembles the `codex exec` arguments. The prompt is passed
 // positionally (after a `--` guard so a prompt starting with `-` isn't parsed
 // as a flag); resume routes through the `resume <id>` subcommand.
@@ -198,6 +210,12 @@ func buildArgs(opts RunOpts, schemaPath string) ([]string, error) {
 	case "", SandboxReadOnly, SandboxWorkspaceWrite, SandboxDangerFull:
 	default:
 		return nil, errors.New("invalid sandbox mode: " + string(opts.Sandbox))
+	}
+	// The id sits in `resume`'s positional: one starting with `-` would be
+	// parsed as a flag (--last resumes another session; a global flag such
+	// as --dangerously-bypass-approvals-and-sandbox applies to the run).
+	if opts.ResumeSessionID != "" && !validResumeID(opts.ResumeSessionID) {
+		return nil, fmt.Errorf("invalid resume session id: %q", opts.ResumeSessionID)
 	}
 
 	args := []string{"exec", "--json"}
