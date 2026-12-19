@@ -8,19 +8,28 @@ import (
 // RunResult mirrors the claude CLI's result blob (--output-format json, or
 // the final stream-json event).
 type RunResult struct {
-	Type             string         `json:"type"`
-	Subtype          string         `json:"subtype"`
-	IsError          bool           `json:"is_error"`
-	DurationMs       int            `json:"duration_ms"`
-	DurationApiMs    int            `json:"duration_api_ms"`
-	NumTurns         int            `json:"num_turns"`
-	Result           string         `json:"result"`
-	StopReason       *string        `json:"stop_reason"`
-	SessionID        string         `json:"session_id"`
-	TotalCostUSD     float64        `json:"total_cost_usd"`
+	Type          string  `json:"type"`
+	Subtype       string  `json:"subtype"`
+	IsError       bool    `json:"is_error"`
+	DurationMs    int     `json:"duration_ms"`
+	DurationApiMs int     `json:"duration_api_ms"`
+	NumTurns      int     `json:"num_turns"`
+	Result        string  `json:"result"`
+	StopReason    *string `json:"stop_reason"`
+	SessionID     string  `json:"session_id"`
+	TotalCostUSD  float64 `json:"total_cost_usd"`
+	// StructuredOutput is structured_output decoded into a map, its numbers
+	// float64 as encoding/json makes them. The CLI itself emits numbers as
+	// doubles, so an integer above 2^53 is already rounded in its output: put
+	// such values in string fields in the schema. StructuredOutputRaw has the
+	// JSON as printed.
 	StructuredOutput map[string]any `json:"structured_output"`
-	Usage            Usage          `json:"usage"`
-	UUID             string         `json:"uuid"`
+	// StructuredOutputRaw is structured_output exactly as the CLI printed
+	// it, filled in by ParseResult: empty when the result has no
+	// structured_output key, the literal `null` when the CLI printed null.
+	StructuredOutputRaw json.RawMessage `json:"-"`
+	Usage               Usage           `json:"usage"`
+	UUID                string          `json:"uuid"`
 	// TerminalReason says how the turn ended, e.g. "completed", or an
 	// "aborted_*" value when it was interrupted.
 	TerminalReason string `json:"terminal_reason"`
@@ -69,22 +78,43 @@ type CacheCreation struct {
 // ResumeTotals; SplitTotals works them out given those.
 func ParseResult(s string) (*RunResult, error) {
 	var result RunResult
-	if err := json.Unmarshal([]byte(s), &result); err != nil {
+	type plain RunResult
+	// One decode: the outer structured_output shadows the embedded map field,
+	// so it is captured raw and decoded into the map from there.
+	aux := struct {
+		*plain
+		StructuredOutput json.RawMessage `json:"structured_output"`
+	}{plain: (*plain)(&result)}
+	if err := json.Unmarshal([]byte(s), &aux); err != nil {
 		return nil, err
 	}
+	if len(aux.StructuredOutput) > 0 {
+		if err := json.Unmarshal(aux.StructuredOutput, &result.StructuredOutput); err != nil {
+			return nil, err
+		}
+	}
+	result.StructuredOutputRaw = aux.StructuredOutput
 	return withTotals(&result, nil), nil
 }
 
 // Structured decodes the structured_output of a claude CLI result blob into
-// dst.
+// dst, straight from the CLI's JSON as printed. A
+// result without structured_output decodes as null, as before: a struct dst
+// is left as it is.
 func Structured(cliOutput string, dst any) error {
 	parsed, err := ParseResult(cliOutput)
 	if err != nil {
 		return fmt.Errorf("parsing claude output: %w", err)
 	}
-	raw, err := json.Marshal(parsed.StructuredOutput)
-	if err != nil {
-		return fmt.Errorf("marshalling structured output: %w", err)
+	return decodeStructured(parsed, dst)
+}
+
+// decodeStructured decodes r's raw structured_output into dst, a missing one
+// as null.
+func decodeStructured(r *RunResult, dst any) error {
+	raw := r.StructuredOutputRaw
+	if len(raw) == 0 {
+		raw = json.RawMessage("null")
 	}
 	if err := json.Unmarshal(raw, dst); err != nil {
 		return fmt.Errorf("unmarshalling structured output: %w", err)

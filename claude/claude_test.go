@@ -1,7 +1,9 @@
 package claude
 
 import (
+	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"runtime"
 	"strings"
@@ -117,6 +119,81 @@ func TestParseStructured(t *testing.T) {
 
 	if _, _, err := ParseStructured[out]("not json"); err == nil {
 		t.Error("ParseStructured accepted a non-JSON blob")
+	}
+}
+
+// structured_output is decoded from the CLI's own JSON, not through a map of
+// float64s (the real CLI never prints such numbers; this checks the decoder).
+func TestStructuredKeepsIntegerPrecision(t *testing.T) {
+	blob := `{"type":"result","session_id":"s","structured_output":{"id":9007199254740993,"max":9223372036854775807,"umax":18446744073709551615}}`
+
+	type big struct {
+		ID   int64  `json:"id"`
+		Max  int64  `json:"max"`
+		UMax uint64 `json:"umax"`
+	}
+	want := big{ID: 9007199254740993, Max: math.MaxInt64, UMax: math.MaxUint64}
+
+	got, parsed, err := ParseStructured[big](blob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("ParseStructured = %+v, want %+v", got, want)
+	}
+	if string(parsed.StructuredOutputRaw) != `{"id":9007199254740993,"max":9223372036854775807,"umax":18446744073709551615}` {
+		t.Errorf("StructuredOutputRaw = %s", parsed.StructuredOutputRaw)
+	}
+	if _, ok := parsed.StructuredOutput["id"].(float64); !ok {
+		t.Errorf("StructuredOutput[id] = %T, want float64 as before", parsed.StructuredOutput["id"])
+	}
+
+	var viaStructured big
+	if err := Structured(blob, &viaStructured); err != nil {
+		t.Fatal(err)
+	}
+	if viaStructured != want {
+		t.Errorf("Structured = %+v, want %+v", viaStructured, want)
+	}
+}
+
+// Decoding into json.RawMessage keeps the CLI's bytes: key order, spacing
+// and numbers as printed.
+func TestStructuredRawKeepsBytes(t *testing.T) {
+	blob := `{"type":"result","structured_output":{"z": 1.50, "a": 9007199254740993}}`
+	raw, _, err := ParseStructured[json.RawMessage](blob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != `{"z": 1.50, "a": 9007199254740993}` {
+		t.Errorf("raw = %s", raw)
+	}
+}
+
+// A result without structured_output (a run that ended without valid
+// output) still decodes as the zero value, without error.
+func TestStructuredMissing(t *testing.T) {
+	type out struct {
+		Answer string `json:"answer"`
+	}
+	for _, blob := range []string{
+		`{"type":"result","session_id":"s"}`,
+		`{"type":"result","session_id":"s","structured_output":null}`,
+	} {
+		got, parsed, err := ParseStructured[out](blob)
+		if err != nil {
+			t.Errorf("%s: %v", blob, err)
+		}
+		if got != (out{}) {
+			t.Errorf("%s: got %+v, want zero", blob, got)
+		}
+		if parsed == nil || parsed.StructuredOutput != nil {
+			t.Errorf("%s: parsed = %+v", blob, parsed)
+		}
+		var viaStructured out
+		if err := Structured(blob, &viaStructured); err != nil || viaStructured != (out{}) {
+			t.Errorf("%s: Structured = %+v, %v", blob, viaStructured, err)
+		}
 	}
 }
 

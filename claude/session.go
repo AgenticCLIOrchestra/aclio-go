@@ -224,12 +224,12 @@ func Send(s *Session, prompt string) (string, error) {
 // T must match it.
 func SendStructured[T any](s *Session, prompt string) (T, *RunResult, error) {
 	var zero T
-	out, parsed, err := send(s, prompt)
+	_, parsed, err := send(s, prompt)
 	if err != nil {
 		return zero, nil, err
 	}
 	var v T
-	if err := Structured(out, &v); err != nil {
+	if err := decodeStructured(parsed, &v); err != nil {
 		return zero, parsed, err
 	}
 	return v, parsed, nil

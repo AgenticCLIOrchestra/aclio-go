@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-12-19
+
+### Fixed
+- Claude structured output is now decoded straight from the CLI's JSON as printed, no longer from a map re-encoded into JSON. `claude.Structured`, `ParseStructured`, `RunStructured` and `SendStructured` (and so `aclio.RunStructured` and `SendStructured` on Claude) do this; a `json.RawMessage` target gets the bytes as the CLI printed them, no longer re-sorted and rewritten. A result without `structured_output` still decodes as the zero value without error. The CLI itself emits numbers as doubles, so integers above 2^53 are already rounded in its output: use string fields for such values
+
+### Added
+- `claude.RunResult.StructuredOutputRaw`, `structured_output` as the CLI printed it, filled in by `ParseResult`. `StructuredOutput` stays a `map[string]any`, unchanged
+- Tests: `int64` `2^53+1` and `math.MaxInt64` and `uint64` `math.MaxUint64` through `ParseStructured` and `Structured`, a `json.RawMessage` target keeping the CLI's bytes, a missing or `null` `structured_output`, and `SendStructured` against a fake `claude` printing `2^53+1`
+
 ## [0.21.3] - 2026-12-19
 
 ### Fixed
@@ -261,6 +270,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.22.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.21.3...v0.22.0
 [0.21.3]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.21.2...v0.21.3
 [0.21.2]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.21.1...v0.21.2
 [0.21.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.21.0...v0.21.1
