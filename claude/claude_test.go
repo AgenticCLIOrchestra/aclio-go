@@ -15,8 +15,12 @@ import (
 func TestIsValidModel(t *testing.T) {
 	valid := []Model{
 		Default, Opus, Sonnet, Haiku, OpusPlan,
-		Fable52, Opus55, Sonnet55, Haiku55,
-		Fable5, Opus48, Sonnet5, Haiku45,
+		Fable52, Fable51, Fable5,
+		Mythos52, Mythos51, Mythos5, MythosPreview,
+		Opus55, Opus5, Opus48, Opus47, Opus46, Opus45, Opus41, Opus4, Opus3,
+		Sonnet55, Sonnet5, Sonnet46, Sonnet45, Sonnet4, Sonnet37, Sonnet35, Sonnet35June, Sonnet3,
+		Haiku55, Haiku45, Haiku35, Haiku3,
+		Claude21, Claude20,
 		"claude-sonnet-4-6", "claude-opus-4-8[1m]", "claude-2.1",
 	}
 	for _, m := range valid {
@@ -41,13 +45,51 @@ func TestPinnedModelIDs(t *testing.T) {
 		want string
 	}{
 		{Fable52, "claude-fable-5-2"},
-		{Opus55, "claude-opus-5-5"},
-		{Sonnet55, "claude-sonnet-5-5"},
-		{Haiku55, "claude-haiku-5-5"},
+		{Fable51, "claude-fable-5-1"},
 		{Fable5, "claude-fable-5"},
+		{Mythos52, "claude-mythos-5-2"},
+		{Mythos51, "claude-mythos-5-1"},
+		{Mythos5, "claude-mythos-5"},
+		{MythosPreview, "claude-mythos-preview"},
+		{Opus55, "claude-opus-5-5"},
+		{Opus5, "claude-opus-5"},
 		{Opus48, "claude-opus-4-8"},
+		{Opus47, "claude-opus-4-7"},
+		{Opus46, "claude-opus-4-6"},
+		{Opus45, "claude-opus-4-5-20251101"},
+		{Sonnet55, "claude-sonnet-5-5"},
 		{Sonnet5, "claude-sonnet-5"},
+		{Sonnet46, "claude-sonnet-4-6"},
+		{Haiku55, "claude-haiku-5-5"},
 		{Haiku45, "claude-haiku-4-5-20251001"},
+	}
+	for _, tt := range tests {
+		if string(tt.got) != tt.want {
+			t.Errorf("pinned model = %q, want %q", tt.got, tt.want)
+		}
+	}
+}
+
+// TestRetiredModelIDs pins the IDs the Claude API no longer serves; they stay
+// for reference and must keep their values.
+func TestRetiredModelIDs(t *testing.T) {
+	tests := []struct {
+		got  Model
+		want string
+	}{
+		{Opus41, "claude-opus-4-1-20250805"},
+		{Opus4, "claude-opus-4-20250514"},
+		{Opus3, "claude-3-opus-20240229"},
+		{Sonnet45, "claude-sonnet-4-5-20250929"},
+		{Sonnet4, "claude-sonnet-4-20250514"},
+		{Sonnet37, "claude-3-7-sonnet-20250219"},
+		{Sonnet35, "claude-3-5-sonnet-20241022"},
+		{Sonnet35June, "claude-3-5-sonnet-20240620"},
+		{Sonnet3, "claude-3-sonnet-20240229"},
+		{Haiku35, "claude-3-5-haiku-20241022"},
+		{Haiku3, "claude-3-haiku-20240307"},
+		{Claude21, "claude-2.1"},
+		{Claude20, "claude-2.0"},
 	}
 	for _, tt := range tests {
 		if string(tt.got) != tt.want {
