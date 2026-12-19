@@ -5,6 +5,7 @@ package codex
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -105,4 +106,89 @@ func TestRunStructuredPriced(t *testing.T) {
 	if !v.OK || !near(result.CostUSD, 0.0059452) || result.Usage.InputTokens != 13983 {
 		t.Errorf("RunStructured = %+v, %+v", v, result)
 	}
+}
+
+// A run with MCP servers passes them to the CLI as -c overrides, names them
+// on the [start] line and keeps their configurations out of the debug dumps.
+func TestRunMCPServers(t *testing.T) {
+	fakeCodex(t, resumedStream...)
+	// Wrap the fake to record its arguments, one per line.
+	bin := filepath.Dir(lookPath(t, "codex"))
+	argsFile := filepath.Join(t.TempDir(), "args")
+	if err := os.Rename(filepath.Join(bin, "codex"), filepath.Join(bin, "codex-real")); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + argsFile + "'\nexec '" + filepath.Join(bin, "codex-real") + "'\n"
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(wrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var log bytes.Buffer
+	tempDir := t.TempDir()
+	_, _, err := Run(t.TempDir(), RunOpts{
+		Prompt:           "hi",
+		Ephemeral:        true,
+		IgnoreUserConfig: true,
+		TempDir:          tempDir,
+		LogWriter:        &log,
+		MCPServers: map[string]MCPServer{
+			"gh":   {Command: "gh-mcp", Env: map[string]string{"GH_TOKEN": "s3cret"}},
+			"docs": {URL: "https://docs.example.com/mcp", Headers: map[string]string{"Authorization": "Bearer t0ken"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"--ignore-user-config\n",
+		"approval_policy=\"never\"\n",
+		`mcp_servers.gh.env={"GH_TOKEN" = "s3cret"}` + "\n",
+		`mcp_servers.docs.http_headers={"Authorization" = "Bearer t0ken"}` + "\n",
+	} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("args = %q, want %q", got, want)
+		}
+	}
+	if !strings.Contains(log.String(), "[codex] [start] op=unnamed model=default prompt_chars=2 mcp_servers=docs,gh\n") {
+		t.Errorf("log = %q", log.String())
+	}
+	if strings.Contains(log.String(), "s3cret") || strings.Contains(log.String(), "t0ken") {
+		t.Errorf("log leaks a secret: %q", log.String())
+	}
+	entries, err := os.ReadDir(tempDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := false
+	for _, e := range entries {
+		data, err := os.ReadFile(filepath.Join(tempDir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "s3cret") || strings.Contains(string(data), "t0ken") {
+			t.Errorf("%s leaks a secret: %s", e.Name(), data)
+		}
+		if strings.HasSuffix(e.Name(), "-settings.json") {
+			settings = true
+			if !strings.Contains(string(data), `"ignore_user_config": true`) {
+				t.Errorf("%s = %s", e.Name(), data)
+			}
+		}
+	}
+	if !settings {
+		t.Errorf("no settings dump in %v", entries)
+	}
+}
+
+func lookPath(t *testing.T, name string) string {
+	t.Helper()
+	p, err := exec.LookPath(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
