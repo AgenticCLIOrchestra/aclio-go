@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.0] - 2026-12-19
+
+### Added
+- `claude` constants for every other model ID in Anthropic's model table, back to Claude 2.0:
+  - current: `Fable51` (`claude-fable-5-1`), `Mythos52`, `Mythos51`, `Mythos5`, `Opus5`, `Opus47`, `Opus46` and `Sonnet46`
+  - deprecated: `MythosPreview` and `Opus45` (`claude-opus-4-5-20251101`)
+  - retired: `Opus41`, `Opus4`, `Opus3`, `Sonnet45`, `Sonnet4`, `Sonnet37`, `Sonnet35`, `Sonnet35June` (`claude-3-5-sonnet-20240620`), `Sonnet3`, `Haiku35`, `Haiku3`, `Claude21` (`claude-2.1`) and `Claude20` (`claude-2.0`)
+
+  Existing constants keep their names and values. The retired ones are for reference: the Claude API no longer serves them, so a run on one fails, or newer Claude Code moves the pin to a newer model itself
+- Tests: `IsValidModel` accepts every constant; every pinned ID's value is checked, retired ones included
+
+### Changed
+- `claude/models.go` lists the pinned IDs by family, newest first. The block comments with versions are gone: each line now ends with the first Claude Code version that supports the model and its npm release date (`// v2.1.284+ (2026-09-28)`), plus `deprecated` or `retired <date>` where it applies. For models older than Claude Code, v0.2.6 (its first release) is a lower bound. The Mythos lines have no version, as Claude Code's changelog never names them as added. The `Model` doc comment and the README explain this
+
 ## [0.26.0] - 2026-12-19
 
 ### Added
@@ -363,6 +377,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.27.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.5...v0.25.0
 [0.24.5]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.4...v0.24.5
