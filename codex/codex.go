@@ -59,6 +59,9 @@ type RunOpts struct {
 	// -c sandbox_mode="<mode>"); empty leaves Codex on its configured default.
 	Sandbox SandboxMode `json:"sandbox"`
 	// ResumeSessionID continues a prior session (`codex exec resume <id>`).
+	// It must be a thread id (letters, digits and dashes, not starting with a
+	// dash), as RunResult.ThreadID reports it; anything else is an error
+	// before the CLI starts, so it can't pass Codex a flag such as --last.
 	ResumeSessionID string `json:"resume_session_id"`
 	// SkipGitRepoCheck maps to --skip-git-repo-check, needed to run outside a
 	// git repository.
@@ -198,6 +201,12 @@ func buildArgs(opts RunOpts, schemaPath string) ([]string, error) {
 	case "", SandboxReadOnly, SandboxWorkspaceWrite, SandboxDangerFull:
 	default:
 		return nil, errors.New("invalid sandbox mode: " + string(opts.Sandbox))
+	}
+	// The id sits in `resume`'s positional: one starting with `-` would be
+	// parsed as a flag (--last resumes another session; a global flag such
+	// as --dangerously-bypass-approvals-and-sandbox applies to the run).
+	if opts.ResumeSessionID != "" && !threadIDRegex.MatchString(opts.ResumeSessionID) {
+		return nil, fmt.Errorf("invalid resume session id: %q", opts.ResumeSessionID)
 	}
 
 	args := []string{"exec", "--json"}

@@ -140,3 +140,33 @@ func TestSendCodexFailure(t *testing.T) {
 		t.Errorf("SessionID = %q", id)
 	}
 }
+
+// A Codex ResumeID that isn't a thread id (here a flag) is an error before
+// the CLI starts, for a run and for a session's turn alike.
+func TestCodexBadResumeID(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "ran")
+	script := "#!/bin/sh\ntouch '" + marker + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	req := Request{Provider: Codex, Dir: t.TempDir(), ResumeID: "--last", LogWriter: &strings.Builder{}}
+	run := req
+	run.Prompt = "hi"
+	if _, err := Run(run); err == nil || !strings.Contains(err.Error(), `invalid resume session id: "--last"`) {
+		t.Errorf("Run err = %v", err)
+	}
+	s, err := StartSession(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseSession(s)
+	if _, err := Send(s, "hi"); err == nil || !strings.Contains(err.Error(), `invalid resume session id: "--last"`) {
+		t.Errorf("Send err = %v", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("codex was started")
+	}
+}

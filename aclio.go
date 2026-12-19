@@ -112,6 +112,8 @@ type Request struct {
 	// it must follow OpenAI's strict rules (jsonschema.CheckStrict).
 	JSONSchema string
 	// ResumeID continues a prior session (Claude session id / Codex thread id).
+	// On Codex anything that isn't a thread id is an error before the CLI
+	// starts (see codex.RunOpts.ResumeSessionID).
 	ResumeID string
 	// ResumeTotals is the resumed Claude session's running totals as of its
 	// last run: the previous Result's SessionTotals. Since Claude Code
