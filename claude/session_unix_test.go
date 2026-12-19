@@ -42,6 +42,11 @@ while IFS= read -r line; do
         printf '{"type":"result","subtype":"success","session_id":"s1","structured_output":{"n":9007199254740993}}\n'
         continue ;;
       esac
+      case "$line" in *plain*)
+        n=$((n+1))
+        printf '{"type":"result","subtype":"success","session_id":"s1","result":"just text","total_cost_usd":0.0%d,"usage":{"input_tokens":10,"output_tokens":5}}\n' "$n"
+        continue ;;
+      esac
       case "$line" in *ask*)
         printf '{"type":"control_request","request_id":"cli_1","request":{"subtype":"can_use_tool"}}\n'
         IFS= read -r reply
@@ -106,6 +111,29 @@ func TestSessionTurnsShareOneProcess(t *testing.T) {
 	args, _ := os.ReadFile(filepath.Join(dir, "args.txt"))
 	if !strings.Contains(string(args), "--input-format\nstream-json") || !strings.Contains(string(args), "--output-format\nstream-json") {
 		t.Errorf("args = %q", args)
+	}
+}
+
+// A turn without structured_output is an error for SendStructured, with the
+// turn's result and cost beside it; SendResult takes it as it comes.
+func TestSessionNoStructuredOutput(t *testing.T) {
+	fakeSessionCLI(t)
+	s := startFake(t, &bytes.Buffer{})
+
+	v, parsed, err := SendStructured[counted](s, "plain")
+	if !errors.Is(err, ErrNoStructuredOutput) || !strings.Contains(err.Error(), "just text") {
+		t.Fatalf("err = %v, want ErrNoStructuredOutput with the result text", err)
+	}
+	if v.N != 0 || parsed == nil || parsed.Result != "just text" || parsed.TurnCostUSD != 0.01 {
+		t.Errorf("v = %+v, parsed = %+v", v, parsed)
+	}
+
+	parsed, err = SendResult(s, "plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Result != "just text" || parsed.TurnCostUSD < 0.0099 || parsed.TurnCostUSD > 0.0101 || parsed.SessionTotals.CostUSD != 0.02 {
+		t.Errorf("parsed = %+v", parsed)
 	}
 }
 
@@ -304,5 +332,28 @@ func TestSessionMCPConfigRemovedWhenCLIDies(t *testing.T) {
 	}
 	if _, err := os.Stat(argv[i+1]); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("config file still there after the CLI died (stat: %v)", err)
+	}
+}
+
+// CloseReport says a CLI that exits when stdin closes exited cleanly, and one
+// that has to be signalled did not.
+func TestCloseReport(t *testing.T) {
+	fakeSessionCLI(t)
+	s := startFake(t, &bytes.Buffer{})
+	if clean, err := CloseReport(s); !clean || err != nil {
+		t.Errorf("idle close: clean = %v, err = %v", clean, err)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	old := closePatience
+	closePatience = 100 * time.Millisecond
+	defer func() { closePatience = old }()
+	s = startFake(t, &bytes.Buffer{})
+	if clean, err := CloseReport(s); clean || err != nil {
+		t.Errorf("stuck close: clean = %v, err = %v, want not clean (signalled)", clean, err)
 	}
 }

@@ -137,7 +137,7 @@ func TestRunResumeTotals(t *testing.T) {
 // Without ResumeSessionID, ResumeTotals is ignored.
 func TestRunResumeTotalsNeedResume(t *testing.T) {
 	fakeCLI(t, "claude",
-		`{"type":"result","session_id":"S","total_cost_usd":0.002,"usage":{"input_tokens":3,"output_tokens":4}}`,
+		`{"type":"result","session_id":"S","total_cost_usd":0.002,"usage":{"input_tokens":3,"output_tokens":4},"structured_output":{}}`,
 	)
 	var log bytes.Buffer
 	_, parsed, err := RunStructured[map[string]any](t.TempDir(), RunOpts{

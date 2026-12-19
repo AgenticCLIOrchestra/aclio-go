@@ -9,7 +9,9 @@ import (
 // ParseStructured decodes a claude CLI result blob into T alongside the full
 // result (session id, usage, cost). It replaces the per-type parse helpers
 // that call ParseResult and Structured by hand. As with ParseResult, the
-// result's OwnTotals are the figures the CLI reports.
+// result's OwnTotals are the figures the CLI reports. A result without
+// structured_output is an error wrapping ErrNoStructuredOutput, returned
+// beside the parsed result.
 func ParseStructured[T any](cliOutput string) (T, *RunResult, error) {
 	var v T
 
@@ -19,7 +21,8 @@ func ParseStructured[T any](cliOutput string) (T, *RunResult, error) {
 	}
 
 	if err := decodeStructured(parsed, &v); err != nil {
-		return v, parsed, err
+		var zero T
+		return zero, parsed, err
 	}
 	return v, parsed, nil
 }
@@ -30,7 +33,8 @@ func ParseStructured[T any](cliOutput string) (T, *RunResult, error) {
 // from the type (e.g. discriminated unions behind interface fields). Returns
 // the decoded structured output alongside the full result blob (session ID,
 // usage, cost), whose OwnTotals are the run's own when opts.ResumeTotals
-// is given.
+// is given. A result without structured_output is an error wrapping
+// ErrNoStructuredOutput, returned beside the result.
 func RunStructured[T any](absDir string, opts RunOpts) (T, *RunResult, error) {
 	if opts.JsonSchema == "" {
 		var zero T

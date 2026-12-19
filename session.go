@@ -1,7 +1,6 @@
 package aclio
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -35,6 +34,17 @@ type Session struct {
 	forked bool   // a turn has reported an id of our own: a fork's, once forked
 	closed bool
 
+	// saved is the totals a new claude process restores when it resumes the
+	// conversation, which it seeds its own with: the CLI saves a session's
+	// totals only when it exits normally, so these are req's ResumeTotals
+	// until a process is closed on purpose (see SendStructured), then that
+	// process's last totals. A process started after one died restores the
+	// same totals as the dead one did.
+	saved *Totals
+	// last is the session's running totals as of the last Claude turn's
+	// result, nil before one.
+	last *Totals
+
 	// live is the current claude process, nil before the first Claude turn
 	// and after one died. Atomic so Interrupt can reach it mid-turn.
 	live atomic.Pointer[claude.Session]
@@ -48,9 +58,10 @@ type Session struct {
 // (the last Result's SessionTotals), so that the first Claude turn's cost is
 // its own. req.Prompt must be empty — send prompts with Send.
 //
-// Nothing is launched until the first turn. With Claude, the structured
-// output schema is fixed for the whole session: req.JSONSchema if set,
-// otherwise the one the first SendStructured generates from its type.
+// Nothing is launched until the first turn. The structured output schema is
+// fixed for the whole session: req.JSONSchema if set, otherwise the one the
+// first SendStructured generates from its type. Once fixed, it applies to
+// every later turn, Send's included.
 func StartSession(req Request) (*Session, error) {
 	if req.Prompt != "" {
 		return nil, errors.New("aclio: StartSession takes no Prompt; send it with Send")
@@ -64,18 +75,20 @@ func StartSession(req Request) (*Session, error) {
 	default:
 		return nil, fmt.Errorf("unknown provider %q", req.Provider)
 	}
-	return &Session{req: req, id: req.ResumeID}, nil
+	return &Session{req: req, id: req.ResumeID, saved: resumeTotals(req)}, nil
 }
 
 // Send runs one turn and returns its Result. Result.CostUSD and the token
 // counts are the turn's own, so they add up across turns. On ctrl+c the turn
 // stops with an error wrapping ErrInterrupted; with Claude the session stays
-// usable afterwards. A failed Codex turn returns its Result (thread id, usage
-// and cost of what ran) beside the error, as Run does.
+// usable afterwards. A failed turn returns its Result (session or thread id,
+// usage and cost of what ran) beside the error when the CLI reported one, as
+// Run does for Codex.
 func Send(s *Session, prompt string) (Result, error) {
 	if s.req.Provider == Claude {
-		_, res, err := sendClaude[json.RawMessage](s, prompt)
-		return res, err
+		return sendClaude(s, func(cs *claude.Session) (*claude.RunResult, error) {
+			return claude.SendResult(cs, prompt)
+		})
 	}
 	return sendCodex(s, prompt, Run)
 }
@@ -83,7 +96,12 @@ func Send(s *Session, prompt string) (Result, error) {
 // SendStructured runs one turn like Send and decodes its structured output
 // into T. When neither the session's JSONSchema nor an earlier turn has fixed
 // the schema, it is generated from T in the session provider's dialect
-// (SchemaDialect), then fixed for the session.
+// (SchemaDialect), then fixed for the session. With Claude, whose process
+// takes its schema when it starts, a process an earlier Send started without
+// one is closed first, and this turn resumes the conversation in a new one
+// started with the schema. A Claude turn whose result has no structured
+// output (the model answered in plain text, say) is an error wrapping
+// claude.ErrNoStructuredOutput, returned beside the turn's Result.
 func SendStructured[T any](s *Session, prompt string) (T, Result, error) {
 	var zero T
 
@@ -95,11 +113,29 @@ func SendStructured[T any](s *Session, prompt string) (T, Result, error) {
 			return zero, Result{}, fmt.Errorf("generating schema for %T: %w", zero, err)
 		}
 		s.req.JSONSchema = string(schema)
+		if cs := s.live.Swap(nil); cs != nil {
+			// The running claude process has no schema, and a running process
+			// can't be given one: end it, normally, so that the CLI saves the
+			// session's totals for the next process to restore.
+			// Only a process that exited by itself saved them; one that had
+			// to be signalled did not.
+			if clean, _ := claude.CloseReport(cs); clean && s.last != nil {
+				saved := *s.last
+				s.saved = &saved
+			}
+		}
 	}
 	s.mu.Unlock()
 
 	if s.req.Provider == Claude {
-		return sendClaude[T](s, prompt)
+		var v T
+		res, err := sendClaude(s, func(cs *claude.Session) (*claude.RunResult, error) {
+			var parsed *claude.RunResult
+			var err error
+			v, parsed, err = claude.SendStructured[T](cs, prompt)
+			return parsed, err
+		})
+		return v, res, err
 	}
 	var v T
 	res, err := sendCodex(s, prompt, func(req Request) (Result, error) {
@@ -111,15 +147,15 @@ func SendStructured[T any](s *Session, prompt string) (T, Result, error) {
 	return v, res, err
 }
 
-// sendClaude runs one Claude turn, first starting a claude process resuming
-// the conversation if there is none, and retrying once on a fresh one if the
-// old one turns out to have died.
-func sendClaude[T any](s *Session, prompt string) (T, Result, error) {
-	var zero T
+// sendClaude runs one Claude turn with send, first starting a claude process
+// resuming the conversation if there is none, and retrying once on a fresh
+// one if the old one turns out to have died. A failed turn's Result comes
+// back beside the error when the CLI reported one.
+func sendClaude(s *Session, send func(*claude.Session) (*claude.RunResult, error)) (Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
-		return zero, Result{}, ErrSessionEnded
+		return Result{}, ErrSessionEnded
 	}
 
 	for attempt := 0; ; attempt++ {
@@ -128,9 +164,9 @@ func sendClaude[T any](s *Session, prompt string) (T, Result, error) {
 			opts := claudeOpts(s.req)
 			opts.Prompt = ""
 			opts.ResumeSessionID = s.id
-			// The CLI saves a session's totals only when it exits normally, so a
-			// process started after one died restores the same totals as the
-			// first: req.ResumeTotals, which claudeOpts has set.
+			// The totals the new process restores: req.ResumeTotals, or those
+			// of the last process closed on purpose (see Session.saved).
+			opts.ResumeTotals = s.saved
 			//
 			// Fork the caller's conversation until a turn has reported the
 			// fork's own id; only then does a new process resume the fork. A
@@ -140,16 +176,20 @@ func sendClaude[T any](s *Session, prompt string) (T, Result, error) {
 			opts.ForkSession = opts.ForkSession && !s.forked && s.id != ""
 			var err error
 			if cs, err = claude.Start(s.req.Dir, opts); err != nil {
-				return zero, Result{}, err
+				return Result{}, err
 			}
 			s.live.Store(cs)
 		}
 
-		v, parsed, err := claude.SendStructured[T](cs, prompt)
+		parsed, err := send(cs)
 		// A forked process has no id until a result line reports the fork's.
 		if id := claude.SessionID(cs); id != "" {
 			s.id = id
 			s.forked = true
+		}
+		if parsed != nil {
+			last := parsed.SessionTotals
+			s.last = &last
 		}
 		if errors.Is(err, claude.ErrSessionEnded) {
 			_ = claude.Close(cs)
@@ -157,12 +197,12 @@ func sendClaude[T any](s *Session, prompt string) (T, Result, error) {
 			if attempt == 0 && !errors.Is(err, ErrInterrupted) {
 				continue // the process died: resume in a new one, once
 			}
-			return zero, Result{}, err
+			return Result{}, err
 		}
-		if err != nil {
-			return zero, Result{}, err
+		if parsed == nil {
+			return Result{}, err
 		}
-		return v, claudeResult(parsed), nil
+		return claudeResult(parsed), err
 	}
 }
 

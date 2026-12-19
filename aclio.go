@@ -406,7 +406,10 @@ func Run(req Request) (Result, error) {
 // explicitly for types a schema can't be derived from (e.g. discriminated
 // unions behind interface fields); an explicit schema is sent as given.
 // A failed Codex run, or one whose output doesn't decode, returns its Result
-// beside the error, as Run does.
+// beside the error, as Run does. A Claude result without structured output
+// (the model answered in plain text, say) is an error wrapping
+// claude.ErrNoStructuredOutput, beside the run's Result, as is one that
+// doesn't decode.
 func RunStructured[T any](req Request) (T, Result, error) {
 	var zero T
 
@@ -421,10 +424,10 @@ func RunStructured[T any](req Request) (T, Result, error) {
 	switch req.Provider {
 	case Claude:
 		v, parsed, err := claude.RunStructured[T](req.Dir, claudeOpts(req))
-		if err != nil {
+		if parsed == nil {
 			return zero, Result{}, err
 		}
-		return v, claudeResult(parsed), nil
+		return v, claudeResult(parsed), err
 	case Codex:
 		if err := checkCodex(req); err != nil {
 			return zero, Result{}, err

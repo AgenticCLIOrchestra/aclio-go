@@ -1,9 +1,22 @@
 package claude
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
+
+	"github.com/agenticcliorchestra/aclio-go/internal/cliexec"
 )
+
+// ErrNoStructuredOutput is returned (wrapped, with the result's subtype and
+// text) by Structured, ParseStructured, RunStructured and SendStructured when
+// the CLI's result has no structured_output, absent or null: the model
+// answered in plain text (e.g. it declined), or the CLI ran without the
+// schema. Claude Code documents such a result as a failed structured run,
+// even with subtype "success".
+var ErrNoStructuredOutput = errors.New("claude result has no structured_output")
 
 // RunResult mirrors the claude CLI's result blob (--output-format json, or
 // the final stream-json event).
@@ -98,9 +111,8 @@ func ParseResult(s string) (*RunResult, error) {
 }
 
 // Structured decodes the structured_output of a claude CLI result blob into
-// dst, straight from the CLI's JSON as printed. A
-// result without structured_output decodes as null, as before: a struct dst
-// is left as it is.
+// dst. A result without structured_output (absent or null) is an error
+// wrapping ErrNoStructuredOutput, dst left untouched.
 func Structured(cliOutput string, dst any) error {
 	parsed, err := ParseResult(cliOutput)
 	if err != nil {
@@ -109,12 +121,24 @@ func Structured(cliOutput string, dst any) error {
 	return decodeStructured(parsed, dst)
 }
 
-// decodeStructured decodes r's raw structured_output into dst, a missing one
-// as null.
+// decodeStructured decodes r's structured_output into dst straight from the
+// CLI's JSON as printed, or, when r has none (absent or null), returns an
+// error wrapping ErrNoStructuredOutput with r's subtype and text (truncated)
+// for context.
 func decodeStructured(r *RunResult, dst any) error {
 	raw := r.StructuredOutputRaw
-	if len(raw) == 0 {
-		raw = json.RawMessage("null")
+	if len(raw) == 0 || string(bytes.TrimSpace(raw)) == "null" {
+		detail := r.Subtype
+		if text := strings.TrimSpace(r.Result); text != "" {
+			if detail != "" {
+				detail += ": "
+			}
+			detail += cliexec.Truncate(text, cliexec.MaxText)
+		}
+		if detail == "" {
+			return ErrNoStructuredOutput
+		}
+		return fmt.Errorf("%w (%s)", ErrNoStructuredOutput, detail)
 	}
 	if err := json.Unmarshal(raw, dst); err != nil {
 		return fmt.Errorf("unmarshalling structured output: %w", err)
