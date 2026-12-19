@@ -54,8 +54,10 @@ const (
 
 // FromType builds a JSON Schema for the dynamic type of v, following the same
 // `json` struct-tag rules encoding/json uses: tag names, `-` skips, omitempty
-// makes a field optional, `,string` encodes as a string, anonymous embedded
-// structs are flattened. Two extra struct tags are honoured: a
+// makes a field optional, `,string` encodes a scalar as a string, anonymous
+// embedded structs are flattened, and a name several fields share resolves as
+// encoding/json resolves it (the shallowest field wins, then a single tagged
+// one; any other tie leaves the name out). Two extra struct tags are honoured: a
 // `description:"..."` tag becomes the property's description, and an
 // `enum:"a,b,c"` tag constrains the property to those values.
 //
@@ -229,53 +231,25 @@ func schemaFor(d Dialect, t reflect.Type, visiting map[reflect.Type]bool) (map[s
 	}
 }
 
-// addStructFields walks t's fields into properties/required, recursing into
-// anonymous embedded structs the way encoding/json flattens them. In
-// DialectOpenAIStrict every field is required, an optional one (omitempty, or
-// a pointer) being nullable instead.
+// addStructFields writes t's fields into properties/required, resolved the
+// way encoding/json resolves them (see structFields): embedded structs are
+// flattened, a shallower field shadows a deeper one of the same name, and a
+// name two fields tie for is left out, so the schema describes exactly the
+// fields json.Unmarshal fills in. Each field is required, or not, by its own
+// options; in DialectOpenAIStrict every field is required, an optional one
+// (omitempty, or a pointer) being nullable instead.
 func addStructFields(d Dialect, t reflect.Type, properties map[string]any, required *[]string, visiting map[reflect.Type]bool) error {
-	for i := 0; i < t.NumField(); i++ {
-		field := t.Field(i)
-		tag := field.Tag.Get("json")
-
-		if tag == "-" {
-			continue
-		}
-
-		name, opts := parseJSONTag(tag)
-
-		// An embedded struct without its own tag name is flattened — like
-		// encoding/json, this also promotes the exported fields of an
-		// unexported embedded struct type.
-		if field.Anonymous && name == "" {
-			embedded := field.Type
-			for embedded.Kind() == reflect.Pointer {
-				embedded = embedded.Elem()
-			}
-			if embedded.Kind() == reflect.Struct {
-				if err := addStructFields(d, embedded, properties, required, visiting); err != nil {
-					return err
-				}
-				continue
-			}
-		}
-
-		if !field.IsExported() {
-			continue
-		}
-
-		if name == "" {
-			name = field.Name
-		}
+	for _, f := range structFields(t) {
+		field, name := f.field, f.name
 
 		var prop map[string]any
-		if opts["string"] {
+		if f.quoted {
 			prop = map[string]any{"type": "string"}
 		} else {
 			var err error
 			prop, err = schemaFor(d, field.Type, visiting)
 			if err != nil {
-				return fmt.Errorf("field %s.%s: %w", t.Name(), field.Name, err)
+				return fmt.Errorf("field %s.%s: %w", f.parent.Name(), field.Name, err)
 			}
 		}
 
@@ -288,7 +262,7 @@ func addStructFields(d Dialect, t reflect.Type, properties map[string]any, requi
 			prop["enum"] = anyValues
 		}
 
-		optional := opts["omitempty"]
+		optional := f.omitEmpty
 		if d == DialectOpenAIStrict {
 			if optional || field.Type.Kind() == reflect.Pointer {
 				prop = nullable(prop)
@@ -301,6 +275,7 @@ func addStructFields(d Dialect, t reflect.Type, properties map[string]any, requi
 		}
 
 		properties[name] = prop
+		// structFields returns each name once; the check is a safeguard.
 		if !optional && !slices.Contains(*required, name) {
 			*required = append(*required, name)
 		}
