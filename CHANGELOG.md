@@ -5,12 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.25.0] - 2026-12-19
-
-### Added
-- `claude` constants pinning the current model IDs: `Fable52` (`claude-fable-5-2`, Claude Code v2.1.321+), `Opus55` (`claude-opus-5-5`, v2.1.280+), `Sonnet55` (`claude-sonnet-5-5`, v2.1.284+) and `Haiku55` (`claude-haiku-5-5`, v2.1.293+). The previous ones (`Fable5`, `Opus48`, `Sonnet5`, `Haiku45`) stay, unchanged, as those models are still served. The README example now names `claude.Opus55`
-- Tests: every pinned constant's ID, and the new constants in `IsValidModel`
-
 ## [0.26.0] - 2026-12-19
 
 ### Added
@@ -20,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Breaking:** `codex.RunOpts.Model` is now a `codex.Model` instead of a `string`, matching `claude.RunOpts.ModelID`. Constants and untyped string literals compile unchanged; a `string` variable needs `codex.Model(s)`. `aclio.Request.Model` stays a plain string
 - The README's Codex example used `gpt-5.5-codex`, which is neither in Codex's catalog nor priced (a run on it was reported in `Unpriced` at cost 0); it now uses `codex.GPT63Astra`, and the Codex section describes the constants
+
+## [0.25.0] - 2026-12-19
+
+### Added
+- `claude` constants pinning the current model IDs: `Fable52` (`claude-fable-5-2`, Claude Code v2.1.321+), `Opus55` (`claude-opus-5-5`, v2.1.280+), `Sonnet55` (`claude-sonnet-5-5`, v2.1.284+) and `Haiku55` (`claude-haiku-5-5`, v2.1.293+). The previous ones (`Fable5`, `Opus48`, `Sonnet5`, `Haiku45`) stay, unchanged, as those models are still served. The README example now names `claude.Opus55`
+- Tests: every pinned constant's ID, and the new constants in `IsValidModel`
 
 ## [0.24.5] - 2026-12-19
 
