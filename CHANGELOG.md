@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - a type implementing `encoding.TextMarshaler` (value or pointer receiver), and not `json.Marshaler`, is `{"type":"string"}`, as `encoding/json` writes it (`netip.Addr`, or a `type Level int` with `MarshalText`, was an object or an integer)
   - `omitzero` (Go 1.24+) makes a field optional, as `omitempty` does: left out of `required` in the Claude dialect, nullable in the strict one
 - The doc comments and README now say that `Validate` doesn't assert `format` (an annotation, as in draft 2020-12 and Claude's `--json-schema`), and that `ValidateValue` expects nil pointer, slice and map fields to be set (or tagged `omitempty`, in the Claude dialect only; in the strict one every property is required, so a zero `omitempty`/`omitzero` field fails, while a nil pointer is fine), as a generated schema never allows the `null` `encoding/json` writes for them in the Claude dialect (nor for a nil slice or map in the strict one)
+- The `ValidateValue` doc comment and README now say that for a pointer-receiver `MarshalText` you pass a pointer, as `encoding/json` calls it only on an addressable value
 - Tests: a table checking, in both dialects, that each case's `json.Marshal` output validates and decodes back to the value and that the old shape is rejected, the typed enum schemas pinned in both dialects, `omitzero` in the strict dialect, the enum errors, and `UnionOf` merging integer enums
 
 ## [0.24.3] - 2026-12-19

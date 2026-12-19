@@ -40,6 +40,11 @@ func Validate(schema, doc []byte) error {
 // DialectOpenAIStrict, set them (a nil pointer is fine), since every property
 // is required there and a zero omitempty or omitzero field is left out of the
 // document, so it fails with "missing properties".
+//
+// A type whose MarshalText has a pointer receiver is a string in the schema,
+// but encoding/json calls that method only on an addressable value: pass v as
+// a pointer, or a value of that type passed by value is written in its plain
+// shape (often an object) and fails with "want string".
 func ValidateValue(schema []byte, v any) error {
 	doc, err := json.Marshal(v)
 	if err != nil {
