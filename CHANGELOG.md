@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - deprecated: `MythosPreview` and `Opus45` (`claude-opus-4-5-20251101`)
   - retired: `Opus41`, `Opus4`, `Opus3`, `Sonnet45`, `Sonnet4`, `Sonnet37`, `Sonnet35`, `Sonnet35June` (`claude-3-5-sonnet-20240620`), `Sonnet3`, `Haiku35`, `Haiku3`, `Claude21` (`claude-2.1`) and `Claude20` (`claude-2.0`)
 
-  Existing constants keep their names and values. The retired ones are for reference: the Claude API no longer serves them, so a run on one fails
+  Existing constants keep their names and values. The retired ones are for reference: the Claude API no longer serves them, so a run on one fails, or newer Claude Code moves the pin to a newer model itself
 - Tests: `IsValidModel` accepts every constant; every pinned ID's value is checked, retired ones included
 
 ### Changed
