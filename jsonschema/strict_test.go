@@ -268,6 +268,7 @@ func TestCheckStrict(t *testing.T) {
 		{"array items", `{"type":"object","additionalProperties":false,"properties":{"l":{"type":"array","items":{"type":"object","properties":{}}}},"required":["l"]}`, "at $.properties.l.items"},
 		{"anyOf branch", `{"type":"object","additionalProperties":false,"properties":{"u":{"anyOf":[{"type":"null"},{"description":"x"}]}},"required":["u"]}`, "at $.properties.u.anyOf[1]"},
 		{"allOf", `{"type":"object","additionalProperties":false,"properties":{"a":{"type":"string","allOf":[]}},"required":["a"]}`, "needs no allOf at $.properties.a"},
+		{"duplicate required", `{"type":"object","additionalProperties":false,"properties":{"a":{"type":"string"}},"required":["a","a"]}`, "each name once in required at $ (duplicate: a)"},
 		{"defs", `{"type":"object","additionalProperties":false,"properties":{},"required":[],"$defs":{"x":{"type":"object"}}}`, "at $.$defs.x"},
 	}
 	for _, c := range cases {
@@ -284,5 +285,34 @@ func TestCheckStrict(t *testing.T) {
 		if c.schema != before {
 			t.Errorf("%s: schema changed", c.name)
 		}
+	}
+}
+
+type shadowBase struct {
+	Note string `json:"note,omitempty"`
+	ID   int    `json:"id"`
+}
+
+type shadowOuter struct {
+	shadowBase
+	Note string `json:"note,omitempty"`
+}
+
+func TestStrictShadowedEmbeddedFieldRequiredOnce(t *testing.T) {
+	out, err := FromTypeJSONFor(DialectOpenAIStrict, shadowOuter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Required []string `json:"required"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Required) != 2 {
+		t.Errorf("required = %v, want note and id once each", got.Required)
+	}
+	if err := CheckStrict(out); err != nil {
+		t.Errorf("CheckStrict: %v", err)
 	}
 }

@@ -79,6 +79,9 @@ func checkStrictNode(node map[string]any, path string) error {
 		if list, ok := node["required"].([]any); ok {
 			for _, name := range list {
 				if s, ok := name.(string); ok {
+					if required[s] {
+						return strictViolation("each name once in required", path, "duplicate: "+s)
+					}
 					required[s] = true
 				}
 			}

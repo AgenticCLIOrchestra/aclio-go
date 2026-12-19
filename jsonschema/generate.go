@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 )
@@ -300,7 +301,7 @@ func addStructFields(d Dialect, t reflect.Type, properties map[string]any, requi
 		}
 
 		properties[name] = prop
-		if !optional {
+		if !optional && !slices.Contains(*required, name) {
 			*required = append(*required, name)
 		}
 	}
