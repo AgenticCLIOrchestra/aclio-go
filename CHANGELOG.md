@@ -8,8 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.24.2] - 2026-12-19
 
 ### Fixed
-- `terminal.ReadLine` did not match ctrl+c and ctrl+d when the terminal reported them with shift held in the keyboard modes it turns on itself: the kitty keyboard protocol sends ctrl+shift+c as `CSI 99;6u`, and xterm modifyOtherKeys=2 sends it as `CSI 27;6;67~` (the upper-case code), so the chord was ignored. The key code is now compared case-insensitively: ctrl+c (with or without shift) returns `ErrInterrupted`, and ctrl+d returns `io.EOF` on an empty line and is ignored otherwise
-- Tests: the key decoder for kitty ctrl+shift+c, xterm ctrl+shift+c and xterm ctrl+shift+d on an empty line
+- `terminal.ReadLine` ignored ctrl+c and ctrl+d in the keyboard modes it turns on itself: the kitty form (`CSI 99;5u`) and the xterm modifyOtherKeys form (`CSI 27;5;99~`) were dropped. Both are now decoded: ctrl+c returns `ErrInterrupted`, and ctrl+d returns `io.EOF` on an empty line and is ignored otherwise. Shift is tolerated and the key is compared case-insensitively, so ctrl+shift+c/d (kitty `CSI 99;6u`, xterm `CSI 27;6;67~`) behave the same
+- SS3 keys (F1-F4, arrows in application mode) leaked a letter into the line: the whole `ESC O ...` sequence is now consumed, and `ESC O` with nothing after it is alt+shift+o
+- An escape sequence split right after its ESC (e.g. a bracketed paste arriving in two reads) was read as a lone ESC and broke the paste. On unix, an ESC with nothing buffered now waits up to 200 ms for the rest. Windows keeps the old lone-ESC behaviour
+- Caps lock and num lock no longer break shift+enter, `CSI 13;20u` is no longer read as shift+enter, key-release events are ignored, and a plain character reported as `CSI <code>u` is inserted. Other ctrl and alt chords are still ignored
+- Tests: `TestDecodeLine*` and `TestDecodeKey` (every case of the issue plus the ones above, each checking nothing is left over), and `TestReadLineRawPty`, a real pty test including the split paste with a 100 ms pause
 
 ## [0.24.1] - 2026-12-19
 
