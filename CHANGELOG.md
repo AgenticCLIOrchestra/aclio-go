@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-19
+
+### Added
+- A Codex run's cost: `codex.RunResult.CostUSD`, and so `aclio.Result.CostUSD` for Codex runs (and session turns), which was always 0. Codex reports tokens, never dollars, so after the run `codex.Run` (and `RunStructured`) reads the thread's session file, `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-…-<thread id>.jsonl`, and prices each model response of its last turn at LiteLLM's prices for that response's model (the source `ccusage` uses for Codex): fresh input, cache reads, cache writes and output each at their own price, and at the `above_272k_tokens` prices for a response with more than 272,000 input tokens; a missing cache price falls back to the input price. `CODEX_HOME` comes from `RunOpts.Env` if set there, else the process's (empty is unset, as for Codex), else `~/.codex`; a relative one is the run's directory's
+- `codex.RunResult.Model` (the last response's model) and `Unpriced` (the run's models LiteLLM has no price for, which add nothing to the cost; a response naming no model is priced as `RunOpts.Model` when that is set)
+- `codex.Usage.CacheWriteInputTokens`, Codex's `cache_write_input_tokens`, which was dropped; `aclio.Result.CacheCreationTokens` is it for Codex runs
+- `codex.Price`, `PriceOf`, `Cost`, `TierThreshold`, `SessionsDir`, `SessionFile` (with `ErrNoSessionFile`), `LastTurn`, `Response`, `Priced` and `PriceResponses`, each step on its own. The prices are a snapshot of LiteLLM's OpenAI chat and responses models embedded as `codex/prices.json`; `go generate ./codex` refreshes it
+- The `[codex] [usage]` line gains `cache_write=` and `cost_usd=`, then `model=` and `unpriced=` when there are any
+
+### Changed
+- A Codex run's `Usage` (and `aclio.Result`'s token counts) is the run's own, summed from its session file: on `codex exec resume`, and so on every Codex `aclio` session turn after the first, `turn.completed` reports the thread's running total, so a resumed run counted every earlier turn again. Without a session file (an `--ephemeral` run) the usage stays the stream's and the cost is 0
+- `aclio.Result.InputTokens` for a Codex run leaves out the cached and cache-write tokens Codex counts in its `input_tokens`, as Claude's does, so sums across providers compare; it was Codex's `input_tokens` as is. `codex.Usage.InputTokens` stays as Codex reports it
+
+### Fixed
+- A resumed Codex run with `RunOpts.Sandbox` (`aclio.Request.CodexOpts.Sandbox`) set failed with exit status 2, since `codex exec resume` has no `--sandbox` flag: a resume now passes the sandbox as `-c sandbox_mode="<mode>"`. This broke the second turn of every Codex `aclio` session with a sandbox
+
 ## [0.17.1] - 2026-12-13
 
 ### Fixed
@@ -190,6 +206,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.18.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.15.0...v0.16.0

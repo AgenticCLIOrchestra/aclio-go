@@ -21,7 +21,7 @@ func ParseStructured[T any](finalText string) (T, error) {
 // opts.OutputSchema is empty, the schema is generated from T's json tags via
 // jsonschema.FromType; set it explicitly when the schema can't be derived from
 // the type (e.g. discriminated unions behind interface fields). Returns the
-// decoded output alongside the RunResult (thread id, usage).
+// decoded output alongside the RunResult (thread id, usage, cost; see Run).
 func RunStructured[T any](absDir string, opts RunOpts) (T, *RunResult, error) {
 	var zero T
 

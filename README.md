@@ -194,7 +194,8 @@ final, result, err := codex.Run("/abs/workdir", codex.RunOpts{
     SkipGitRepoCheck: true,                       // run outside a git repo
     Stream:           true,                        // live [codex] event logging
 })
-// final is the agent's last message; result.ThreadID / result.Usage
+// final is the agent's last message; result.ThreadID, result.Usage,
+// result.CostUSD, result.Model, result.Unpriced
 ```
 
 Codex takes a schema *file*, so the `codex` package writes your schema to a temp file for `--output-schema` and decodes the agent's final message (the JSON document) into your type:
@@ -205,7 +206,15 @@ triage, result, err := codex.RunStructured[Triage]("/abs/workdir", codex.RunOpts
 })
 ```
 
-Resume a session by passing a prior `result.ThreadID` as `RunOpts.ResumeSessionID`. Codex reports no per-run cost, so `aclio.Result.CostUSD` is zero for Codex runs.
+Resume a session by passing a prior `result.ThreadID` as `RunOpts.ResumeSessionID`. With `RunOpts.Sandbox` set, a resume passes it as `-c sandbox_mode="<mode>"`, since `codex exec resume` has no `--sandbox` flag.
+
+Codex reports tokens, never dollars, and on a resume its `turn.completed` usage is the thread's running total. So after the run, the `codex` package reads the thread's session file (`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-…-<thread id>.jsonl`; `CODEX_HOME` from `RunOpts.Env` if set there, else the process's, else `~/.codex`) and takes the model responses of its last turn, the run's own. `result.Usage` is their sum, and `result.CostUSD` prices each response at its model's [LiteLLM](https://github.com/BerriAI/litellm) prices (the source `ccusage` uses for Codex), from a snapshot embedded in the package: fresh input, cache reads, cache writes and output each at their own price, and at the `above_272k_tokens` prices for a response with more than 272,000 input tokens. `result.Model` is the last response's model, and the `[codex] [usage] op=… in=… out=… cached=… cache_write=… reasoning=… cost_usd=…` line shows the same, followed by `model=…` and `unpriced=…`. `aclio.Result.CostUSD` is that cost, and `aclio.Result.InputTokens` leaves out the cached and cache-write tokens Codex counts in its `input_tokens` (they are `CachedTokens` and `CacheCreationTokens`), as for Claude, so sums across providers compare. `codex.PriceOf`, `codex.Cost`, `codex.SessionsDir`, `codex.SessionFile`, `codex.LastTurn` and `codex.PriceResponses` do each step on their own. `go generate ./codex` refreshes the price snapshot from LiteLLM. Limits:
+
+- An `--ephemeral` run (`RunOpts.Ephemeral`) writes no session file: its cost is 0 and its usage the stream's, a resumed thread's running total.
+- A model LiteLLM has no price for is listed in `result.Unpriced` and costs 0; a response naming no model is priced as `RunOpts.Model` when that is set.
+- Priority, flex and batch processing aren't recorded in the session file, so runs are priced at standard rates.
+- Multi-agent (subagent) threads may write their usage to other session files, which aren't read.
+- A run on a ChatGPT login isn't billed per token: its cost is what the same usage would cost on an API key.
 
 ## prompt
 
