@@ -16,6 +16,7 @@ type jsonField struct {
 	field     reflect.StructField // the field itself
 	parent    reflect.Type        // the struct declaring it
 	omitEmpty bool
+	omitZero  bool // Go 1.24+: omitted when zero, so optional like omitEmpty
 	quoted    bool // `,string` on a scalar, which encoding/json honours
 	// unsettable: reached through (or itself) an embedded pointer to an
 	// unexported struct type, which json.Unmarshal can't allocate.
@@ -100,6 +101,7 @@ func structFields(t reflect.Type) []jsonField {
 						field:      sf,
 						parent:     e.typ,
 						omitEmpty:  opts["omitempty"],
+						omitZero:   opts["omitzero"],
 						quoted:     opts["string"] && isQuotable(ft.Kind()),
 						unsettable: unsettable,
 					}

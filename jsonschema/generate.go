@@ -4,8 +4,9 @@
 // Schemas are generated in a Dialect, chosen at generation time. FromType,
 // FromTypeJSON, FromReflectType and UnionOf generate DialectClaude, the
 // dialect Claude's structured outputs accept: every object carries
-// additionalProperties: false, required lists the non-omitempty fields, and
-// recursive types are rejected (the API doesn't support recursive schemas).
+// additionalProperties: false, required lists the fields without omitempty
+// or omitzero, and recursive types are rejected (the API doesn't support
+// recursive schemas).
 // FromTypeFor, FromTypeJSONFor, FromReflectTypeFor and UnionOfFor take the
 // dialect: DialectOpenAIStrict is the form OpenAI's strict structured outputs
 // (and so `codex exec --output-schema`) require. CheckStrict checks a schema
@@ -13,10 +14,13 @@
 package jsonschema
 
 import (
+	"encoding"
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -28,17 +32,17 @@ type Dialect int
 const (
 	// DialectClaude is what Claude's structured outputs (the claude CLI's
 	// --json-schema) accept: closed objects, required listing the fields
-	// without omitempty, an optional field simply left out of required. It
-	// is the default, and what FromType, FromTypeJSON, FromReflectType and
-	// UnionOf generate.
+	// without omitempty or omitzero, an optional field simply left out of
+	// required. It is the default, and what FromType, FromTypeJSON,
+	// FromReflectType and UnionOf generate.
 	DialectClaude Dialect = iota
 	// DialectOpenAIStrict is what OpenAI's strict structured outputs (and so
 	// `codex exec --output-schema`) require: the root is an object, and every
 	// object is closed (additionalProperties: false) and lists every property
-	// in required. An optional field (omitempty, or a pointer) is nullable
-	// instead: a scalar's type gains "null" (["string", "null"], ...), an
-	// object or array becomes anyOf [schema, {"type": "null"}] with the
-	// description kept beside the anyOf, and an enum gains null.
+	// in required. An optional field (omitempty, omitzero, or a pointer) is
+	// nullable instead: a scalar's type gains "null" (["string", "null"],
+	// ...), an object or array becomes anyOf [schema, {"type": "null"}] with
+	// the description kept beside the anyOf, and an enum gains null.
 	//
 	// What strict mode can't express is an error naming the Go field and
 	// type: a free-form map (every key must be named: use a struct), an
@@ -54,12 +58,17 @@ const (
 
 // FromType builds a JSON Schema for the dynamic type of v, following the same
 // `json` struct-tag rules encoding/json uses: tag names, `-` skips, omitempty
-// makes a field optional, `,string` encodes a scalar as a string, anonymous
-// embedded structs are flattened, and a name several fields share resolves as
-// encoding/json resolves it (the shallowest field wins, then a single tagged
-// one; any other tie leaves the name out). Two extra struct tags are honoured: a
+// and omitzero make a field optional, `,string` encodes a scalar as a string,
+// anonymous embedded structs are flattened, and a name several fields share
+// resolves as encoding/json resolves it (the shallowest field wins, then a
+// single tagged one; any other tie leaves the name out). A []byte slice is a
+// base64 string but a [N]byte array an array of integers, and a type
+// implementing encoding.TextMarshaler (and not json.Marshaler) a string, as
+// encoding/json writes them. Two extra struct tags are honoured: a
 // `description:"..."` tag becomes the property's description, and an
-// `enum:"a,b,c"` tag constrains the property to those values.
+// `enum:"a,b,c"` tag constrains the property to those values, parsed to the
+// field's kind (integers, numbers or booleans; a value that doesn't parse is
+// an error) and, on a slice or array, constraining each element.
 //
 // It generates DialectClaude; FromTypeFor takes the dialect.
 func FromType(v any) (map[string]any, error) {
@@ -129,10 +138,17 @@ func strictUnsupported(t reflect.Type, what string) error {
 }
 
 var (
-	timeType       = reflect.TypeOf(time.Time{})
-	rawMessageType = reflect.TypeOf(json.RawMessage{})
-	marshalerType  = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
+	timeType          = reflect.TypeOf(time.Time{})
+	rawMessageType    = reflect.TypeOf(json.RawMessage{})
+	marshalerType     = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
+	textMarshalerType = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
 )
+
+// implements reports whether t or *t implements iface: json.Unmarshal always
+// goes through the pointer, so a pointer receiver counts too.
+func implements(t, iface reflect.Type) bool {
+	return t.Implements(iface) || reflect.PointerTo(t).Implements(iface)
+}
 
 func schemaFor(d Dialect, t reflect.Type, visiting map[reflect.Type]bool) (map[string]any, error) {
 	for t.Kind() == reflect.Pointer {
@@ -150,11 +166,16 @@ func schemaFor(d Dialect, t reflect.Type, visiting map[reflect.Type]bool) (map[s
 		return map[string]any{}, nil
 	}
 	// A custom marshaller can emit any shape; the honest schema is "anything".
-	if t != timeType && (t.Implements(marshalerType) || reflect.PointerTo(t).Implements(marshalerType)) {
+	if implements(t, marshalerType) {
 		if strict {
 			return nil, strictUnsupported(t, `a type with a custom MarshalJSON (an "anything" schema); use a plain type or pass the schema explicitly`)
 		}
 		return map[string]any{}, nil
+	}
+	// encoding/json writes a TextMarshaler's MarshalText as a JSON string,
+	// and decodes the type only from a JSON string, whatever its kind.
+	if implements(t, textMarshalerType) {
+		return map[string]any{"type": "string"}, nil
 	}
 
 	switch t.Kind() {
@@ -172,8 +193,11 @@ func schemaFor(d Dialect, t reflect.Type, visiting map[reflect.Type]bool) (map[s
 		return map[string]any{"type": "string"}, nil
 
 	case reflect.Slice, reflect.Array:
-		if t.Elem().Kind() == reflect.Uint8 {
-			// encoding/json emits []byte as a base64 string.
+		// encoding/json emits a []byte slice as a base64 string, unless its
+		// element type marshals itself; a [N]byte array is an array of
+		// numbers like any other array.
+		if t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8 &&
+			!implements(t.Elem(), marshalerType) && !implements(t.Elem(), textMarshalerType) {
 			return map[string]any{"type": "string"}, nil
 		}
 		items, err := schemaFor(d, t.Elem(), visiting)
@@ -237,7 +261,7 @@ func schemaFor(d Dialect, t reflect.Type, visiting map[reflect.Type]bool) (map[s
 // name two fields tie for is left out, so the schema describes exactly the
 // fields json.Unmarshal fills in. Each field is required, or not, by its own
 // options; in DialectOpenAIStrict every field is required, an optional one
-// (omitempty, or a pointer) being nullable instead.
+// (omitempty, omitzero, or a pointer) being nullable instead.
 func addStructFields(d Dialect, t reflect.Type, properties map[string]any, required *[]string, visiting map[reflect.Type]bool) error {
 	for _, f := range structFields(t) {
 		field, name := f.field, f.name
@@ -254,15 +278,14 @@ func addStructFields(d Dialect, t reflect.Type, properties map[string]any, requi
 		}
 
 		if enum := field.Tag.Get("enum"); enum != "" {
-			values := strings.Split(enum, ",")
-			anyValues := make([]any, len(values))
-			for i, v := range values {
-				anyValues[i] = strings.TrimSpace(v)
+			if err := addEnum(prop, field.Type, strings.Split(enum, ",")); err != nil {
+				return fmt.Errorf("field %s.%s: %w", f.parent.Name(), field.Name, err)
 			}
-			prop["enum"] = anyValues
 		}
 
-		optional := f.omitEmpty
+		// omitzero (Go 1.24+) leaves a zero value out as omitempty leaves an
+		// empty one: either makes the field optional.
+		optional := f.omitEmpty || f.omitZero
 		if d == DialectOpenAIStrict {
 			if optional || field.Type.Kind() == reflect.Pointer {
 				prop = nullable(prop)
@@ -280,6 +303,67 @@ func addStructFields(d Dialect, t reflect.Type, properties map[string]any, requi
 			*required = append(*required, name)
 		}
 	}
+	return nil
+}
+
+// addEnum constrains prop, the schema of a field of Go type t, to the values
+// of its `enum` tag, typed as encoding/json writes them: an integer, number or
+// boolean schema gets numbers or booleans parsed to t's kind (a value that
+// doesn't parse is an error), a string schema (strings, `,string` scalars,
+// TextMarshalers, []byte) or an unconstrained one keeps strings, and an
+// array's enum goes on its items, constraining each element.
+func addEnum(prop map[string]any, t reflect.Type, values []string) error {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	typ, _ := prop["type"].(string)
+	if typ == "array" {
+		return addEnum(prop["items"].(map[string]any), t.Elem(), values)
+	}
+
+	enum := make([]any, len(values))
+	for i, raw := range values {
+		v := strings.TrimSpace(raw)
+		var (
+			value any
+			err   error
+		)
+		switch typ {
+		case "", "string":
+			value = v
+		case "boolean":
+			value, err = strconv.ParseBool(v)
+		case "integer":
+			switch t.Kind() {
+			case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+				var u uint64
+				if u, err = strconv.ParseUint(v, 10, t.Bits()); err == nil {
+					value = json.Number(strconv.FormatUint(u, 10))
+				}
+			default:
+				var n int64
+				if n, err = strconv.ParseInt(v, 10, t.Bits()); err == nil {
+					value = json.Number(strconv.FormatInt(n, 10))
+				}
+			}
+		case "number":
+			var f float64
+			f, err = strconv.ParseFloat(v, t.Bits())
+			if err == nil && (math.IsNaN(f) || math.IsInf(f, 0)) {
+				err = fmt.Errorf("not finite")
+			}
+			// Written at t's own precision, as encoding/json writes it
+			// (0.1 for a float32, not 0.10000000149011612).
+			value = json.Number(strconv.FormatFloat(f, 'g', -1, t.Bits()))
+		default:
+			return fmt.Errorf("jsonschema: enum tag on %s, a JSON %s, which a list of tag values can't describe", t, typ)
+		}
+		if err != nil {
+			return fmt.Errorf("jsonschema: enum value %q is not a valid %s for %s", v, typ, t)
+		}
+		enum[i] = value
+	}
+	prop["enum"] = enum
 	return nil
 }
 

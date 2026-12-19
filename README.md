@@ -289,12 +289,14 @@ data, err  := jsonschema.FromTypeJSONFor(aclio.SchemaDialect(provider), Triage{}
 
 Follows `encoding/json` semantics: tag names, `-` skips, `,string` on a scalar becomes a string, anonymous embedded structs are flattened, unexported fields ignored, and a name several fields share resolves as `encoding/json` resolves it (the shallowest field wins, then a single tagged one; any other tie leaves the name out), so the schema describes exactly the fields `json.Unmarshal` fills in. Extras:
 
-- fields **without** `omitempty` land in `required` (in the Claude dialect; see [Dialects](#dialects) for strict)
+- fields **without** `omitempty` or `omitzero` land in `required` (in the Claude dialect; see [Dialects](#dialects) for strict)
 - every object gets `additionalProperties: false`
 - a `description:"..."` struct tag becomes the property description
-- an `enum:"a,b,c"` struct tag constrains the property to those values
-- `time.Time` → `{"type": "string", "format": "date-time"}`, `[]byte` → base64 string, `any`/`json.RawMessage` → unconstrained (in the Claude dialect; an error in the strict one, see [Dialects](#dialects))
+- an `enum:"a,b,c"` struct tag constrains the property to those values, parsed to the field's kind (`enum:"1,2,3"` on an `int` is `[1, 2, 3]`; a value that doesn't parse as an integer, number or boolean is an error), and on a slice or array constrains each element (the enum goes on `items`)
+- `time.Time` → `{"type": "string", "format": "date-time"}`, `[]byte` → base64 string, but `[N]byte` → array of integers, a type implementing `encoding.TextMarshaler` (and not `json.Marshaler`) → string, `any`/`json.RawMessage` → unconstrained (in the Claude dialect; an error in the strict one, see [Dialects](#dialects))
 - recursive types return an error instead of looping
+
+`jsonschema.Validate(schema, doc)` and `ValidateValue(schema, v)` check a document (or `v`'s `json.Marshal` output) against a schema. `format` is an annotation there, as in draft 2020-12 and Claude's `--json-schema`: it isn't asserted. A generated schema never allows `null` in the Claude dialect, nor in the strict one for a non-pointer field without `omitempty`/`omitzero`, while `encoding/json` writes a nil pointer, slice or map as `null`: for `ValidateValue` to pass, set such fields or tag them `omitempty` in the Claude dialect; in the strict one, set them (a nil pointer is fine), as every property is required there and a zero `omitempty`/`omitzero` field is left out of the document, so it fails with "missing properties". For a type with a pointer-receiver `MarshalText`, pass `ValidateValue` a pointer: `encoding/json` calls that method only on an addressable value, so a value passed by value is written in its plain shape and fails with "want string".
 
 ### Dialects
 
@@ -303,7 +305,7 @@ The schema is generated in a `jsonschema.Dialect`, chosen at generation time. `F
 `DialectOpenAIStrict` is what OpenAI's strict structured outputs, and so Codex's `--output-schema`, require:
 
 - every property of every object is in `required`, and every object has `additionalProperties: false`;
-- an optional field (`omitempty`, or a pointer) is nullable instead: a scalar gets `"type": ["string", "null"]` (and so on), an object or array `"anyOf": [<schema>, {"type": "null"}]` with the description beside the `anyOf`, and an `enum` gains `null`;
+- an optional field (`omitempty`, `omitzero`, or a pointer) is nullable instead: a scalar gets `"type": ["string", "null"]` (and so on), an object or array `"anyOf": [<schema>, {"type": "null"}]` with the description beside the `anyOf`, and an `enum` gains `null`;
 - the root must be an object.
 
 What strict mode can't express is an error naming the Go field and type: a map (every key must be named, so use a struct), an "anything" schema (interface fields, `json.RawMessage`, types with a custom `MarshalJSON`), a non-object root, and, as in every dialect, recursive types and non-string map keys. The model writes `null` for an optional field, which `encoding/json` decodes as the zero value, the same as an omitted field: a decoded value can't tell the two apart.

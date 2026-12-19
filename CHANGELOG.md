@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.4] - 2026-12-19
+
+### Fixed
+- `jsonschema` generated schemas that contradict what `encoding/json` writes and reads, in both dialects and so for `RunStructured` and `SendStructured` on Claude and Codex: `ValidateValue` rejected a value's own `json.Marshal` output, and a model following the schema wrote JSON that `json.Unmarshal` rejects. Now:
+  - a `[N]byte` array is an array of integers (`[1,2,3,4]`), no longer a base64 string; only a `[]byte` slice is one, and not when its element type marshals itself
+  - an `enum` tag's values are parsed to the field's kind: `enum:"1,2,3"` on an `int` is `[1,2,3]` (it was `["1","2","3"]`, which no integer matches), on a `float64` numbers, on a `bool` booleans; in the `map[string]any` that `FromType` and `UnionOf` return, the numbers are `json.Number` (the JSON output is unchanged), so a `float32` keeps its 32-bit form and integer enums of `int` and `uint` fields merge; a string, a `,string` scalar or a TextMarshaler keeps strings. On a slice or array the enum goes on `items`, constraining each element, no longer on the array. A value that doesn't parse to the field's kind (or overflows it), or an enum on a struct or map, is now an error naming the field instead of a schema nothing satisfies
+  - a type implementing `encoding.TextMarshaler` (value or pointer receiver), and not `json.Marshaler`, is `{"type":"string"}`, as `encoding/json` writes it (`netip.Addr`, or a `type Level int` with `MarshalText`, was an object or an integer)
+  - `omitzero` (Go 1.24+) makes a field optional, as `omitempty` does: left out of `required` in the Claude dialect, nullable in the strict one
+- The doc comments and README now say that `Validate` doesn't assert `format` (an annotation, as in draft 2020-12 and Claude's `--json-schema`), and that `ValidateValue` expects nil pointer, slice and map fields to be set (or tagged `omitempty`, in the Claude dialect only; in the strict one every property is required, so a zero `omitempty`/`omitzero` field fails, while a nil pointer is fine), as a generated schema never allows the `null` `encoding/json` writes for them in the Claude dialect (nor for a nil slice or map in the strict one)
+- The `ValidateValue` doc comment and README now say that for a pointer-receiver `MarshalText` you pass a pointer, as `encoding/json` calls it only on an addressable value
+- Tests: a table checking, in both dialects, that each case's `json.Marshal` output validates and decodes back to the value and that the old shape is rejected, the typed enum schemas pinned in both dialects, `omitzero` in the strict dialect, the enum errors, and `UnionOf` merging integer enums
+
 ## [0.24.3] - 2026-12-19
 
 ### Fixed
@@ -328,6 +340,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.24.4]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.3...v0.24.4
 [0.24.3]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.2...v0.24.3
 [0.24.2]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.1...v0.24.2
 [0.24.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.0...v0.24.1
