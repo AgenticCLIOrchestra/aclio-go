@@ -137,6 +137,9 @@ type Request struct {
 	// and expands no ${VAR}: an Env entry KEY: "${KEY}" passes KEY on from
 	// the CLI's environment, a header "${VAR}" or an Authorization header
 	// "Bearer ${VAR}" takes its value from VAR, and any other ${ is an error.
+	// A stdio server gets only Codex's default variables (HOME, PATH, USER,
+	// ...) plus its Env, not the host's or Request.Env's environment as on
+	// Claude: list any other variable it needs as KEY: "${KEY}".
 	// To narrow the tools or set timeouts, set CodexOpts.MCPServers, which
 	// then replaces these.
 	MCPServers map[string]MCPServer
