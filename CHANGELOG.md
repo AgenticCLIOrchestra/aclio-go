@@ -8,10 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.24.5] - 2026-12-19
 
 ### Fixed
-- A successful Codex run's output dump (`RunOpts.TempDir`) with an empty name was `<stamp>--output.txt` beside `<stamp>-unnamed-prompt.md`; it is now named through `cliexec.DebugName` like the call's other dumps, `<stamp>-unnamed-output.txt` (a name with a `/` was already normalised in 0.21.3)
 - An interrupted run's error (`ErrInterrupted`, from Claude and Codex runs and sessions) flattened the child's wait error to text, so `errors.As` didn't find the `*exec.ExitError` its doc, the README and the 0.20.1 entry promise. It now wraps both: `errors.Is(err, ErrInterrupted)` and `errors.As(err, &exitErr)` hold. The message is unchanged
 - Truncated log lines and Codex failure reasons were up to 3 characters over their limit: the ellipsis came after the limit's worth of text. The ellipsis now counts, so a `[text]`, `[thinking]`, `[tool] [denied]` or Codex `[error]` line keeps at most 1000 characters, a tool call's input at most 2000, and a Codex error's reason at most 1000, as documented
-- Tests: the output dump's name for odd and empty names, `errors.As` and `errors.Is` through an interrupt, and truncation's length never above its limit
+- Tests: the Codex output dump's name for odd and empty names (a regression test; the code already named it right), `errors.As` and `errors.Is` through an interrupt, and truncation's length never above its limit
 
 ## [0.24.4] - 2026-12-19
 
