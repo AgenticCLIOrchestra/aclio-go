@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-19
+
+### Added
+- `claudeevent.UserContentBlock.ContentBlocks` and `claudeevent.ToolResultContent`: a tool result whose content is an array of content blocks, as MCP tools (and some built-in tools) return it, keeps its items there (type, and text for `text` items), and `Content` holds the text of its non-blank `text` items joined with `"\n"`; image, document and other items add no text. String content is kept in `Content` as before, with `ContentBlocks` nil
+
+### Fixed
+- A Claude user line with a `tool_result` whose content was an array failed `claudeevent.ParseUser` for the whole message, so the stream logged nothing for it and lost the `[tool] [denied]` line of every refused tool call in it, even those with string content, and the handler got the line with nil `Data`. Array content now decodes (a denial with array content logs its joined text), and the blocks of a user message decode one by one: a block that still doesn't match `UserContentBlock` keeps whichever of `Type`, `ToolUseID` and `IsError` decode, and its siblings decode as usual. A message that isn't an object, whose role isn't a string or whose content isn't an array still fails, as before
+- `claudeevent.ContentBlock`'s doc said a block of an unknown type kept only `Type`; it keeps whichever of `Text`, `Name`, `Input` and `Thinking` its JSON carries (a `server_tool_use` block keeps `Name` and `Input`)
+- Tests: `ParseUser` on array, mixed text and image, empty, absent and `null` content, and on blocks of the wrong shape beside good ones; the renderer logging the denial beside an MCP result and a denial with array content; the handler getting the `UserEvent`; and a `server_tool_use` assistant block
+
 ## [0.23.1] - 2026-12-19
 
 ### Fixed
@@ -295,6 +305,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.24.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.23.1...v0.24.0
 [0.23.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.22.0...v0.22.1

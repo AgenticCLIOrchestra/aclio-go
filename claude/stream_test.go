@@ -108,6 +108,19 @@ func TestHandleStreamLineRendering(t *testing.T) {
 			"[claude] [tool] [denied] " + strings.Repeat("y", cliexec.MaxText) + "...",
 		},
 		{
+			"denied tool_result beside a result with array content",
+			`{"type":"user","message":{"role":"user","content":[` +
+				`{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"result from an MCP tool"}]},` +
+				`{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"Claude requested permissions to use Bash, but you haven't granted it yet."}]}}`,
+			"[claude] [tool] [denied] Claude requested permissions to use Bash, but you haven't granted it yet.",
+		},
+		{
+			"denied tool_result with array content logs its joined text",
+			`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":[` +
+				`{"type":"text","text":"  MCP error: boom"},{"type":"image","source":{}},{"type":"text","text":"details"}]}]}}`,
+			"[claude] [tool] [denied] MCP error: boom\ndetails",
+		},
+		{
 			"tool_result without error is silent",
 			`{"type":"user","message":{"content":[{"type":"tool_result","is_error":false,"content":"ok"}]}}`,
 			"",

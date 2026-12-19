@@ -121,6 +121,35 @@ func TestHandlerSeesMismatchedLines(t *testing.T) {
 	}
 }
 
+// A user line whose tool result content is an array of blocks (an MCP tool's
+// result) still reaches the handler as a UserEvent, and its sibling denial is
+// logged.
+func TestHandlerGetsUserEventWithArrayContent(t *testing.T) {
+	user := `{"type":"user","message":{"role":"user","content":[` +
+		`{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"result from an MCP tool"}]},` +
+		`{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"Claude requested permissions to use Bash, but you haven't granted it yet."}]}}`
+
+	events, out, _ := handled(t, keepLines, user)
+
+	if len(events) != 1 {
+		t.Fatalf("got %d events, want 1", len(events))
+	}
+	d, ok := events[0].Data.(claudeevent.UserEvent)
+	if !ok || len(d.Message.Content) != 2 {
+		t.Fatalf("user Data = %#v", events[0].Data)
+	}
+	if b := d.Message.Content[0]; b.ToolUseID != "t1" || b.Content != "result from an MCP tool" || len(b.ContentBlocks) != 1 {
+		t.Errorf("first block = %#v", b)
+	}
+	if b := d.Message.Content[1]; b.ToolUseID != "t2" || !b.IsError {
+		t.Errorf("second block = %#v", b)
+	}
+	want := "[claude] [worker] [tool] [denied] Claude requested permissions to use Bash, but you haven't granted it yet.\n"
+	if out != want {
+		t.Errorf("wrote\n%q\nwant\n%q", out, want)
+	}
+}
+
 // The squash case from the feature request: keep only the latest thinking
 // tick of a run of them, written just before the next other event.
 func TestHandlerSquashesThinkingTokens(t *testing.T) {

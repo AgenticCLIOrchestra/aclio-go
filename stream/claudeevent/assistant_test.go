@@ -18,6 +18,7 @@ func TestParseAssistant(t *testing.T) {
 				`{"type":"thinking","thinking":"plan"},` +
 				`{"type":"text","text":"hello"},` +
 				`{"type":"tool_use","name":"Read","input":{"file_path":"/a.go"}},` +
+				`{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"go"}},` +
 				`{"type":"something_new","whatever":1}]}}`,
 			AssistantEvent{Message: AssistantMessage{
 				Type: "message",
@@ -25,6 +26,7 @@ func TestParseAssistant(t *testing.T) {
 					{Type: BlockThinking, Thinking: "plan"},
 					{Type: BlockText, Text: "hello"},
 					{Type: BlockToolUse, Name: "Read", Input: map[string]any{"file_path": "/a.go"}},
+					{Type: "server_tool_use", Name: "web_search", Input: map[string]any{"query": "go"}},
 					{Type: "something_new"},
 				},
 			}},

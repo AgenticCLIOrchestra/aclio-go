@@ -178,7 +178,7 @@ With `Stream: true`, every event the CLI emits is logged to the shared writer as
 | `[claude] [thinking] <text>` | Thinking block — trimmed, truncated to 1000 characters |
 | `[claude] [text] <text>` | Assistant text — trimmed, truncated to 1000 characters |
 | `[claude] [tool] [<Name>] <summary>` | Tool call. Summary for `Bash`/`Read`/`Edit`/`Write`/`Grep`/`Glob` (the command, path or pattern, truncated to 2000 characters); any other tool (or a known tool with empty input) falls back to its raw JSON input, truncated to 2000 |
-| `[claude] [tool] [denied] <content>` | A rejected tool call — content trimmed and truncated to 1000 characters |
+| `[claude] [tool] [denied] <content>` | A rejected tool call — content trimmed and truncated to 1000 characters; content given as an array of blocks (as MCP tools return it) is its text blocks joined with newlines |
 | `[claude] [system] init` | The init handshake, collapsed to a marker |
 | `[claude] [system] <raw>` | Any other system subtype (e.g. `rate_limit_event`), passed through raw so nothing operationally interesting is dropped |
 | `[claude] [<type>]` / `[claude] [<type>] [<subtype>]` | An event type this library doesn't specially render |
