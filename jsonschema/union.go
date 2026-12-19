@@ -10,7 +10,8 @@ import (
 // discriminated union — a {type, data} envelope where which of data's fields
 // are valid is decided by type and enforced by the decoder, while the schema
 // stays one flat object (the dialect Claude's structured outputs accept has
-// no oneOf-per-variant support worth leaning on).
+// no oneOf-per-variant support worth leaning on). It generates DialectClaude;
+// UnionOfFor takes the dialect.
 //
 // Fields sharing a name across structs must agree on their schema "type";
 // their enum values are unioned (first-seen order) and their descriptions
@@ -91,4 +92,43 @@ func mergeProperty(existing, prop map[string]any) error {
 	}
 
 	return nil
+}
+
+// UnionOfFor is UnionOf generating dialect d. DialectClaude is UnionOf's flat
+// merge. In DialectOpenAIStrict, where that merge would make the model write
+// every field of every variant (as null at best), it is instead
+// {"anyOf": [...]} holding one closed object per struct, each requiring only
+// its own fields (see DialectOpenAIStrict). OpenAI refuses an anyOf at the
+// root, so nest it in a property of an object schema (the data of a
+// {type, data} envelope).
+func UnionOfFor(d Dialect, values ...any) (map[string]any, error) {
+	if err := checkDialect(d); err != nil {
+		return nil, err
+	}
+	if d == DialectClaude {
+		return UnionOf(values...)
+	}
+	if len(values) == 0 {
+		return nil, fmt.Errorf("jsonschema: UnionOfFor needs at least one value")
+	}
+
+	variants := make([]any, 0, len(values))
+	for _, v := range values {
+		t := reflect.TypeOf(v)
+		if t == nil {
+			return nil, fmt.Errorf("jsonschema: UnionOfFor: untyped nil value")
+		}
+		for t.Kind() == reflect.Pointer {
+			t = t.Elem()
+		}
+		if t.Kind() != reflect.Struct {
+			return nil, fmt.Errorf("jsonschema: UnionOfFor: %s is not a struct", t)
+		}
+		schema, err := FromReflectTypeFor(d, t)
+		if err != nil {
+			return nil, err
+		}
+		variants = append(variants, schema)
+	}
+	return map[string]any{"anyOf": variants}, nil
 }

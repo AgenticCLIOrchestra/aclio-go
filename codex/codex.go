@@ -51,7 +51,10 @@ type RunOpts struct {
 	// Model is the --model value; empty leaves Codex on its configured default.
 	Model string `json:"model"`
 	// OutputSchema is a JSON Schema (as a string) constraining the agent's
-	// final message; it is written to a temp file for --output-schema.
+	// final message; it is written as given to a temp file for
+	// --output-schema. Codex sends it to OpenAI as a strict structured output,
+	// so it must follow the strict rules: see jsonschema.DialectOpenAIStrict
+	// and jsonschema.CheckStrict.
 	OutputSchema string `json:"output_schema"`
 	// Sandbox maps to -s/--sandbox (on a resume, which has no such flag, to
 	// -c sandbox_mode="<mode>"); empty leaves Codex on its configured default.

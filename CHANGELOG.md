@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-19
+
+### Added
+- `jsonschema.Dialect`, chosen at generation time: `DialectClaude`, today's output byte for byte and the default (`FromType`, `FromTypeJSON`, `FromReflectType` and `UnionOf` generate it), and `DialectOpenAIStrict`, the form OpenAI's strict structured outputs, and so `codex exec --output-schema`, require. `FromTypeFor`, `FromTypeJSONFor`, `FromReflectTypeFor` and `UnionOfFor` take the dialect. In the strict dialect every property of every object is in `required` (present even when empty) and every object has `additionalProperties: false`; an optional field (`omitempty`, or a pointer) is nullable instead: a scalar's `type` gains `"null"`, an object or array becomes `anyOf [<schema>, {"type": "null"}]` with its `description` beside the `anyOf`, and an `enum` gains `null`. What strict mode can't express is an error naming the Go field and type: a map, an "anything" schema (interface fields, `json.RawMessage`, types with a custom `MarshalJSON`), a root that isn't an object, and, as before, recursive types and non-string map keys. `UnionOfFor(DialectOpenAIStrict, …)` is an `anyOf` of one closed object per variant, each requiring only its own fields, to be nested in a property since OpenAI refuses a root `anyOf`
+- `aclio.SchemaDialect(p)`: `DialectClaude` for Claude, `DialectOpenAIStrict` for Codex, for callers building their own schemas
+- `jsonschema.CheckStrict(schema)`, a read-only check of a schema against the strict rules (object root, `required` listing every property and `additionalProperties: false` on every object, no `{}`, no `allOf`, `not`, `if`/`then`/`else`, `dependentRequired`/`dependentSchemas`), reporting the first violation with its JSON path, e.g. `Codex (OpenAI strict) needs every property in required at $.properties.data (missing: answer)`. It isn't run for you: an explicit schema is still sent as given
+
+### Fixed
+- Codex structured runs (`aclio.RunStructured`, `aclio.SendStructured`, `codex.RunStructured`) failed whenever the type had an optional field: the generated schema was Claude's dialect, which leaves an `omitempty` field out of `required`, and OpenAI refused it with a 400 `invalid_json_schema` before the model ran. With `Request.JSONSchema` (`RunOpts.OutputSchema`) empty, they now generate in the provider's dialect: `DialectOpenAIStrict` for Codex, `DialectClaude`, unchanged, for Claude (`claude.RunStructured` too). Codex writes `null` for an optional field, which decodes as the zero value, as an omitted field does: callers can't tell the two apart, as before. A type the strict dialect can't express is now an error before the CLI starts on Codex. An explicit schema is sent exactly as given, for both providers
+- The README and package doc said `FromTypeJSON`'s output fits `--output-schema`; it fits Claude's `--json-schema`, and `FromTypeJSONFor(DialectOpenAIStrict, …)` Codex's
+- Tests: the strict dialect against a pinned schema (required, `omitempty`, pointer, nested, slice, enum and `time.Time` fields) and its errors, the Claude dialect and `UnionOf` pinned byte for byte, `UnionOfFor` strict, `CheckStrict`, `null`s decoding as absent, and root-package tests with a fake `codex` and `claude` checking the schema each CLI receives, generated or explicit
+
 ## [0.20.1] - 2026-12-19
 
 ### Fixed
@@ -227,6 +239,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.21.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.18.0...v0.19.0
