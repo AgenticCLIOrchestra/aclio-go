@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.0] - 2026-12-19
+
+### Added
+- `codex.Model`, with constants for every model Codex's picker lists, current as of 2026-12 (`codex debug models`, codex-cli 0.179.0): `GPT63Astra` (`gpt-6.3-astra`), `GPT62Sol`, `GPT62Astra`, `GPT61Terra`, `GPT61Sol`, `GPT6Astra`, `GPT6Sol`, `GPT6Luna`, `GPT56Sol`, `GPT56Terra`, `GPT56Luna` (`gpt-5.6-luna`) and `GPT55` (`gpt-5.5`), plus `Default` (empty: `--model` is left off and Codex runs on its configured default). Models that have an upgrade target are included; Codex's internal models are left out. `codex.Models()` returns the constants in the picker's order, a new slice each call. The constants are a convenience, not a whitelist: any model name passing the existing shape check is still accepted. Codex fetches its catalog per account, so an account's models can differ
+- Tests: every constant passes the shape check, reaches `buildArgs` as `--model <slug>` and has a price in the embedded `prices.json`; `Default` leaves `--model` off; other model names are still accepted and malformed ones rejected; `Models()` returns the documented order
+
+### Changed
+- **Breaking:** `codex.RunOpts.Model` is now a `codex.Model` instead of a `string`, matching `claude.RunOpts.ModelID`. Constants and untyped string literals compile unchanged; a `string` variable needs `codex.Model(s)`. `aclio.Request.Model` stays a plain string
+- The README's Codex example used `gpt-5.5-codex`, which is neither in Codex's catalog nor priced (a run on it was reported in `Unpriced` at cost 0); it now uses `codex.GPT63Astra`, and the Codex section describes the constants
+
 ## [0.25.0] - 2026-12-19
 
 ### Added
@@ -353,6 +363,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.26.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.5...v0.25.0
 [0.24.5]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.4...v0.24.5
 [0.24.4]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.3...v0.24.4

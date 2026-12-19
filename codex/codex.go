@@ -36,8 +36,8 @@ const (
 )
 
 // modelRegex keeps the --model value from smuggling extra CLI flags. Codex
-// accepts arbitrary provider model names (o3, gpt-5.5-codex, ...), so this is
-// a shape check, not a whitelist.
+// accepts arbitrary provider model names (o3, gpt-6.3-astra, ...), so this is
+// a shape check, not a whitelist: the Model constants are a convenience.
 var modelRegex = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // RunOpts configures one `codex exec` invocation.
@@ -48,8 +48,10 @@ type RunOpts struct {
 	// Name is the op label in the per-call [codex] [usage] log line, keeping
 	// per-workflow usage greppable. Blank defaults to "unnamed".
 	Name string `json:"name"`
-	// Model is the --model value; empty leaves Codex on its configured default.
-	Model string `json:"model"`
+	// Model is the --model value: one of the Model constants or any other
+	// model name Codex accepts. Empty (Default) leaves Codex on its
+	// configured default.
+	Model Model `json:"model"`
 	// OutputSchema is a JSON Schema (as a string) constraining the agent's
 	// final message; it is written as given to a temp file for
 	// --output-schema. Codex sends it to OpenAI as a strict structured output,
@@ -213,8 +215,8 @@ func validResumeID(id string) bool {
 // positionally (after a `--` guard so a prompt starting with `-` isn't parsed
 // as a flag); resume routes through the `resume <id>` subcommand.
 func buildArgs(opts RunOpts, schemaPath string) ([]string, error) {
-	if opts.Model != "" && !modelRegex.MatchString(opts.Model) {
-		return nil, errors.New("invalid model: " + opts.Model)
+	if opts.Model != "" && !modelRegex.MatchString(string(opts.Model)) {
+		return nil, errors.New("invalid model: " + string(opts.Model))
 	}
 	switch opts.Sandbox {
 	case "", SandboxReadOnly, SandboxWorkspaceWrite, SandboxDangerFull:
@@ -233,7 +235,7 @@ func buildArgs(opts RunOpts, schemaPath string) ([]string, error) {
 		args = append(args, "resume", opts.ResumeSessionID)
 	}
 	if opts.Model != "" {
-		args = append(args, "--model", opts.Model)
+		args = append(args, "--model", string(opts.Model))
 	}
 	if opts.Sandbox != "" {
 		if opts.ResumeSessionID != "" {
@@ -324,7 +326,7 @@ func logStart(opts RunOpts, logger cliexec.Logger) {
 	if op == "" {
 		op = "unnamed"
 	}
-	model := opts.Model
+	model := string(opts.Model)
 	if model == "" {
 		model = "default"
 	}

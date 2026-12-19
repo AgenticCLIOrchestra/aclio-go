@@ -9,7 +9,7 @@ import (
 func TestBuildArgs(t *testing.T) {
 	args, err := buildArgs(RunOpts{
 		Prompt:           "do the thing",
-		Model:            "gpt-5.5-codex",
+		Model:            "gpt-6.3-astra",
 		Sandbox:          SandboxReadOnly,
 		SkipGitRepoCheck: true,
 		Ephemeral:        true,
@@ -22,7 +22,7 @@ func TestBuildArgs(t *testing.T) {
 	want := []string{
 		"exec", "--json",
 		"resume", "abc-123",
-		"--model", "gpt-5.5-codex",
+		"--model", "gpt-6.3-astra",
 		// `codex exec resume` has no --sandbox flag.
 		"-c", `sandbox_mode="read-only"`,
 		"--skip-git-repo-check",
