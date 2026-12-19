@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-19
+
+### Added
+- `claude.ErrNoStructuredOutput`, returned (wrapped, with the result's subtype and `result` text) when a structured run's or turn's result has no `structured_output`
+- `claude.SendResult(s, prompt)`: one session turn's parsed `RunResult` (its own figures in `OwnTotals` and `TurnCostUSD`, the session's in `SessionTotals`), without decoding `structured_output`
+
+### Fixed
+- A Claude result without `structured_output` (absent or `null`: the model answered in plain text, e.g. it declined, or the CLI ran without the schema) decoded as a zero value with a nil error. `claude.Structured`, `ParseStructured`, `RunStructured` and `SendStructured`, and through them `aclio.RunStructured` and `SendStructured` on Claude, now return an error wrapping `claude.ErrNoStructuredOutput`, as Claude Code documents such a result as a failed structured run even with subtype `success`. The parsed result comes back beside the error, and on `aclio` the `Result` (session id, cost); `Structured` leaves `dst` untouched. An empty object (`{}`) still decodes
+- `aclio.SendStructured` after `Send` on a Claude session never gave the schema to the `claude` process `Send` had started without one, so the turn had no `structured_output`. When the first `SendStructured` fixes the schema while such a process runs, the process is now closed (stdin closed, so the CLI saves the session's totals) and the turn resumes the conversation in a new one started with `--json-schema`, as the README and `StartSession` doc promised. Its totals are seeded with the closed process's, so each turn's cost stays its own, and a process started after a later death restores those. The schema then applies to every later turn, `Send`'s included (as it already did on Codex)
+- A failed Claude session turn lost its cost: `aclio.Send` and `SendStructured` now return the turn's `Result` beside the error when the CLI reported a result (a failed or interrupted turn, or one without `structured_output`), as on Codex, and `claude.SendStructured` its parsed result. `aclio.Send` on Claude no longer goes through structured decoding (it uses `claude.SendResult`)
+- Tests: `TestStructuredOutputMissing` (absent, `null` and empty `structured_output`), `TestSessionNoStructuredOutput`, and root-package `TestSendStructuredAfterSendClaude` (with a fake `claude` that answers with `structured_output` only when started with `--json-schema` and saves its totals on a normal exit), `TestRunStructuredClaudeNoStructuredOutput` and `TestSendStructuredClaudeNoStructuredOutput`; `TestRunResumeTotalsNeedResume`'s fake result now has a `structured_output`
+
 ## [0.22.1] - 2026-12-19
 
 ### Fixed
@@ -276,6 +288,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.23.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.21.3...v0.22.0
 [0.21.3]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.21.2...v0.21.3

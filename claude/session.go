@@ -219,14 +219,28 @@ func Send(s *Session, prompt string) (string, error) {
 	return out, err
 }
 
+// SendResult runs one turn like Send and returns its parsed result, without
+// decoding structured_output: the turn's own figures in OwnTotals and
+// TurnCostUSD, the session's running totals in SessionTotals, as
+// SendStructured reports them. A failed turn's result (an interrupted or
+// failed one, with its cost) comes back beside the error when the CLI
+// reported one, nil otherwise.
+func SendResult(s *Session, prompt string) (*RunResult, error) {
+	_, parsed, err := send(s, prompt)
+	return parsed, err
+}
+
 // SendStructured runs one turn like Send and decodes its structured_output
 // into T. The schema is the session's (RunOpts.JsonSchema given to Start), so
-// T must match it.
+// T must match it: a session started without one gets no structured_output.
+// A result without structured_output is an error wrapping
+// ErrNoStructuredOutput. On an error, the parsed result comes back beside it
+// when the CLI reported one, as from SendResult.
 func SendStructured[T any](s *Session, prompt string) (T, *RunResult, error) {
 	var zero T
-	_, parsed, err := send(s, prompt)
+	parsed, err := SendResult(s, prompt)
 	if err != nil {
-		return zero, nil, err
+		return zero, parsed, err
 	}
 	var v T
 	if err := decodeStructured(parsed, &v); err != nil {

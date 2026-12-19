@@ -42,6 +42,11 @@ while IFS= read -r line; do
         printf '{"type":"result","subtype":"success","session_id":"s1","structured_output":{"n":9007199254740993}}\n'
         continue ;;
       esac
+      case "$line" in *plain*)
+        n=$((n+1))
+        printf '{"type":"result","subtype":"success","session_id":"s1","result":"just text","total_cost_usd":0.0%d,"usage":{"input_tokens":10,"output_tokens":5}}\n' "$n"
+        continue ;;
+      esac
       case "$line" in *ask*)
         printf '{"type":"control_request","request_id":"cli_1","request":{"subtype":"can_use_tool"}}\n'
         IFS= read -r reply
@@ -106,6 +111,29 @@ func TestSessionTurnsShareOneProcess(t *testing.T) {
 	args, _ := os.ReadFile(filepath.Join(dir, "args.txt"))
 	if !strings.Contains(string(args), "--input-format\nstream-json") || !strings.Contains(string(args), "--output-format\nstream-json") {
 		t.Errorf("args = %q", args)
+	}
+}
+
+// A turn without structured_output is an error for SendStructured, with the
+// turn's result and cost beside it; SendResult takes it as it comes.
+func TestSessionNoStructuredOutput(t *testing.T) {
+	fakeSessionCLI(t)
+	s := startFake(t, &bytes.Buffer{})
+
+	v, parsed, err := SendStructured[counted](s, "plain")
+	if !errors.Is(err, ErrNoStructuredOutput) || !strings.Contains(err.Error(), "just text") {
+		t.Fatalf("err = %v, want ErrNoStructuredOutput with the result text", err)
+	}
+	if v.N != 0 || parsed == nil || parsed.Result != "just text" || parsed.TurnCostUSD != 0.01 {
+		t.Errorf("v = %+v, parsed = %+v", v, parsed)
+	}
+
+	parsed, err = SendResult(s, "plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Result != "just text" || parsed.TurnCostUSD < 0.0099 || parsed.TurnCostUSD > 0.0101 || parsed.SessionTotals.CostUSD != 0.02 {
+		t.Errorf("parsed = %+v", parsed)
 	}
 }
 

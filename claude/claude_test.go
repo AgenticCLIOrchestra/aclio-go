@@ -170,30 +170,39 @@ func TestStructuredRawKeepsBytes(t *testing.T) {
 	}
 }
 
-// A result without structured_output (a run that ended without valid
-// output) still decodes as the zero value, without error.
-func TestStructuredMissing(t *testing.T) {
+// A result without structured_output, absent or null, is an error with the
+// CLI's text, never a zero value.
+func TestStructuredOutputMissing(t *testing.T) {
 	type out struct {
-		Answer string `json:"answer"`
+		Severity string `json:"severity"`
 	}
 	for _, blob := range []string{
-		`{"type":"result","session_id":"s"}`,
-		`{"type":"result","session_id":"s","structured_output":null}`,
+		`{"type":"result","subtype":"success","session_id":"s","total_cost_usd":0.01,"result":"I could not comply"}`,
+		`{"type":"result","subtype":"success","session_id":"s","total_cost_usd":0.01,"result":"I could not comply","structured_output":null}`,
 	} {
-		got, parsed, err := ParseStructured[out](blob)
-		if err != nil {
-			t.Errorf("%s: %v", blob, err)
+		v, parsed, err := ParseStructured[out](blob)
+		if !errors.Is(err, ErrNoStructuredOutput) {
+			t.Fatalf("%s: err = %v, want ErrNoStructuredOutput", blob, err)
 		}
-		if got != (out{}) {
-			t.Errorf("%s: got %+v, want zero", blob, got)
+		if want := "claude result has no structured_output (success: I could not comply)"; err.Error() != want {
+			t.Errorf("err = %q, want %q", err, want)
 		}
-		if parsed == nil || parsed.StructuredOutput != nil {
-			t.Errorf("%s: parsed = %+v", blob, parsed)
+		if v != (out{}) || parsed == nil || parsed.SessionID != "s" || parsed.OwnTotals.CostUSD != 0.01 {
+			t.Errorf("v = %+v, parsed = %+v", v, parsed)
 		}
-		var viaStructured out
-		if err := Structured(blob, &viaStructured); err != nil || viaStructured != (out{}) {
-			t.Errorf("%s: Structured = %+v, %v", blob, viaStructured, err)
+
+		dst := out{Severity: "kept"}
+		if err := Structured(blob, &dst); !errors.Is(err, ErrNoStructuredOutput) || dst.Severity != "kept" {
+			t.Errorf("Structured: err = %v, dst = %+v", err, dst)
 		}
+	}
+
+	if _, _, err := ParseStructured[out](`{"type":"result"}`); err == nil || err.Error() != ErrNoStructuredOutput.Error() {
+		t.Errorf("bare result: err = %v", err)
+	}
+	// An empty object is an answer, if an empty one.
+	if _, _, err := ParseStructured[out](`{"type":"result","structured_output":{}}`); err != nil {
+		t.Errorf("empty structured_output: %v", err)
 	}
 }
 
