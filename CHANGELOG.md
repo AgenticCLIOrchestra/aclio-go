@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.1] - 2026-12-19
+
+### Fixed
+- `jsonschema.UnionOf` (and `UnionOfFor(DialectClaude, …)`) merged only the top level of a field several variants share, the first variant's schema winning below it, so the merged schema, and Claude's structured output constrained by it, rejected valid documents of the other variants. Shared fields are now merged recursively: an `enum` only one variant has is dropped (it was kept, in either argument order), a nested struct holds the union of the variants' properties and requires only what all of them require, slice `items` and map values are merged, `format` and any other keyword are kept only when all variants agree on them (`time.Time` merged with `string` is a plain string), descriptions are concatenated at every level, and a field that is "anything" (`{}`) in one variant stays anything. A type disagreement at any depth is an error naming the field path, e.g. `field "data.x"`, `field "l[]"` for slice items, `field "m{}"` for map values, or a struct against a map. Compatible variants without such differences get the same schemas as before; `UnionOfFor(DialectOpenAIStrict, …)` is unchanged
+- Tests: variants differing in a nested struct, an enum, a slice's items format and an "anything" field, validated against both argument orders; the merged schema map (dropped `enum` and `format`, merged nested properties, intersected `required`); and nested type conflicts naming their path
+
 ## [0.23.0] - 2026-12-19
 
 ### Added
@@ -289,6 +295,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.23.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.21.3...v0.22.0

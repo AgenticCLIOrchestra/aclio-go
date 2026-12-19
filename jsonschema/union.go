@@ -13,9 +13,16 @@ import (
 // no oneOf-per-variant support worth leaning on). It generates DialectClaude;
 // UnionOfFor takes the dialect.
 //
-// Fields sharing a name across structs must agree on their schema "type";
-// their enum values are unioned (first-seen order) and their descriptions
-// concatenated.
+// Fields sharing a name across structs are merged, recursively, into a
+// schema accepting every variant's values. They must agree on their schema
+// "type" at every depth (nested struct fields, slice items, map values), else
+// the error names the field path (e.g. field "data.x", or "l[]" for a slice's
+// items). An enum is kept only when every variant has one, its values
+// unioned (first-seen order); a nested struct holds the union of the
+// variants' properties and requires only what all of them require; a keyword
+// such as format is kept only when all variants agree on it; descriptions
+// are concatenated. A field that is "anything" ({}: an interface,
+// json.RawMessage, a custom MarshalJSON) in one variant stays anything.
 func UnionOf(values ...any) (map[string]any, error) {
 	if len(values) == 0 {
 		return nil, fmt.Errorf("jsonschema: UnionOf needs at least one value")
@@ -46,9 +53,11 @@ func UnionOf(values ...any) (map[string]any, error) {
 				merged[name] = prop
 				continue
 			}
-			if err := mergeProperty(existing, prop); err != nil {
-				return nil, fmt.Errorf("jsonschema: UnionOf: field %q: %w", name, err)
+			mergedProp, err := mergeSchema(name, existing, prop)
+			if err != nil {
+				return nil, fmt.Errorf("jsonschema: UnionOf: %w", err)
 			}
+			merged[name] = mergedProp
 		}
 	}
 
@@ -59,39 +68,144 @@ func UnionOf(values ...any) (map[string]any, error) {
 	}, nil
 }
 
-// mergeProperty folds prop into existing: types must match, enums union,
-// descriptions concatenate.
-func mergeProperty(existing, prop map[string]any) error {
-	if existing["type"] != prop["type"] {
-		return fmt.Errorf("conflicting types %v and %v", existing["type"], prop["type"])
+// mergeSchema returns the schema accepting what a or b accepts, as far as
+// the Claude dialect can say it; path names the field for errors. Types must
+// be equal (an "anything" schema on either side widens the result to
+// anything), enums union only when both sides have one, objects merge their
+// properties recursively and require only what both require, arrays merge
+// their items, a map's value schemas merge, descriptions concatenate, and any
+// other keyword (format, ...) is kept only when both sides agree on it.
+func mergeSchema(path string, a, b map[string]any) (map[string]any, error) {
+	out := map[string]any{}
+	if desc := mergeDescriptions(a["description"], b["description"]); desc != "" {
+		out["description"] = desc
 	}
 
-	if enum, ok := prop["enum"].([]any); ok {
-		existingEnum, _ := existing["enum"].([]any)
-		seen := map[any]bool{}
-		for _, v := range existingEnum {
+	// An "anything" schema ({}: interface fields, json.RawMessage, custom
+	// marshallers) has no type; the union of anything and X is anything.
+	_, aTyped := a["type"]
+	_, bTyped := b["type"]
+	if !aTyped || !bTyped {
+		return out, nil
+	}
+	if !reflect.DeepEqual(a["type"], b["type"]) {
+		return nil, fmt.Errorf("field %q: conflicting types %v and %v", path, a["type"], b["type"])
+	}
+	out["type"] = a["type"]
+
+	// An enum on one side only would reject the other side's free values.
+	aEnum, aHasEnum := a["enum"].([]any)
+	bEnum, bHasEnum := b["enum"].([]any)
+	if aHasEnum && bHasEnum {
+		out["enum"] = unionEnum(aEnum, bEnum)
+	}
+
+	aProps, aHasProps := a["properties"].(map[string]any)
+	bProps, bHasProps := b["properties"].(map[string]any)
+	switch {
+	case aHasProps != bHasProps:
+		return nil, fmt.Errorf("field %q: conflicting schemas: a struct and a map", path)
+	case aHasProps:
+		props := make(map[string]any, len(aProps)+len(bProps))
+		for name, raw := range aProps {
+			props[name] = raw
+		}
+		for name, raw := range bProps {
+			existing, ok := props[name].(map[string]any)
+			if !ok {
+				props[name] = raw
+				continue
+			}
+			merged, err := mergeSchema(path+"."+name, existing, raw.(map[string]any))
+			if err != nil {
+				return nil, err
+			}
+			props[name] = merged
+		}
+		out["properties"] = props
+		if required := intersectRequired(a["required"], b["required"]); len(required) > 0 {
+			out["required"] = required
+		}
+		if reflect.DeepEqual(a["additionalProperties"], b["additionalProperties"]) {
+			out["additionalProperties"] = a["additionalProperties"]
+		}
+	default:
+		aValues, aIsMap := a["additionalProperties"].(map[string]any)
+		bValues, bIsMap := b["additionalProperties"].(map[string]any)
+		if aIsMap && bIsMap {
+			values, err := mergeSchema(path+"{}", aValues, bValues)
+			if err != nil {
+				return nil, err
+			}
+			out["additionalProperties"] = values
+		}
+	}
+
+	aItems, aHasItems := a["items"].(map[string]any)
+	bItems, bHasItems := b["items"].(map[string]any)
+	if aHasItems && bHasItems {
+		items, err := mergeSchema(path+"[]", aItems, bItems)
+		if err != nil {
+			return nil, err
+		}
+		out["items"] = items
+	}
+
+	for key, value := range a {
+		switch key {
+		case "type", "enum", "description", "properties", "required", "additionalProperties", "items":
+			continue
+		}
+		if other, ok := b[key]; ok && reflect.DeepEqual(value, other) {
+			out[key] = value
+		}
+	}
+	return out, nil
+}
+
+// mergeDescriptions concatenates two descriptions, skipping empty and
+// repeated ones.
+func mergeDescriptions(a, b any) string {
+	aDesc, _ := a.(string)
+	bDesc, _ := b.(string)
+	switch {
+	case aDesc == "":
+		return bDesc
+	case bDesc == "" || aDesc == bDesc:
+		return aDesc
+	default:
+		return aDesc + "; " + bDesc
+	}
+}
+
+// unionEnum returns a's values then b's not in a, in first-seen order.
+func unionEnum(a, b []any) []any {
+	out := make([]any, 0, len(a)+len(b))
+	seen := map[any]bool{}
+	for _, v := range append(append([]any{}, a...), b...) {
+		if !seen[v] {
+			out = append(out, v)
 			seen[v] = true
 		}
-		for _, v := range enum {
-			if !seen[v] {
-				existingEnum = append(existingEnum, v)
-				seen[v] = true
-			}
-		}
-		existing["enum"] = existingEnum
 	}
+	return out
+}
 
-	if desc, ok := prop["description"].(string); ok && desc != "" {
-		existingDesc, _ := existing["description"].(string)
-		switch {
-		case existingDesc == "":
-			existing["description"] = desc
-		case existingDesc != desc:
-			existing["description"] = existingDesc + "; " + desc
+// intersectRequired returns the names both lists hold, in a's order.
+func intersectRequired(a, b any) []string {
+	aReq, _ := a.([]string)
+	bReq, _ := b.([]string)
+	inB := make(map[string]bool, len(bReq))
+	for _, name := range bReq {
+		inB[name] = true
+	}
+	var out []string
+	for _, name := range aReq {
+		if inB[name] {
+			out = append(out, name)
 		}
 	}
-
-	return nil
+	return out
 }
 
 // UnionOfFor is UnionOf generating dialect d. DialectClaude is UnionOf's flat

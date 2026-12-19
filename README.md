@@ -312,9 +312,12 @@ For `{type, data}` envelopes where which of `data`'s fields are valid depends on
 
 ```go
 data, err := jsonschema.UnionOf(MouseAction{}, KeyboardAction{}, WaitAction{})
-// one object schema holding the union of all fields; same-name fields must
-// agree on type, enums are unioned, descriptions concatenated
+// one object schema holding the union of all fields; same-name fields are
+// merged recursively and must agree on type at every depth (else an error
+// naming the path, e.g. field "data.x"), descriptions concatenated
 ```
+
+The merged schema accepts every variant's documents: an `enum` is kept only when every variant has one (its values unioned), a nested struct holds the union of the variants' properties and requires only what all of them require, slice items and map values merge the same way, a keyword such as `format` is kept only when all variants agree on it, and a field that is "anything" (`{}`) in one variant stays anything.
 
 In `DialectOpenAIStrict`, where that flat merge would make the model write every field of every variant, `UnionOfFor` returns an `anyOf` of one closed object per struct instead, each requiring only its own fields. OpenAI refuses an `anyOf` at the root, so nest it in a property (the `data` of the envelope):
 
