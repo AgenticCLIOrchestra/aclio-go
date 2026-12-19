@@ -45,7 +45,7 @@ func TestHandleStreamLineRendering(t *testing.T) {
 		{
 			"thinking truncated at MaxText",
 			`{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"` + big + `"}]}}`,
-			"[claude] [thinking] " + strings.Repeat("x", cliexec.MaxText) + "...",
+			"[claude] [thinking] " + strings.Repeat("x", cliexec.MaxText-3) + "...",
 		},
 		{
 			"tool_use Bash summary",
@@ -60,7 +60,7 @@ func TestHandleStreamLineRendering(t *testing.T) {
 		{
 			"tool_use Bash truncated at MaxToolInput",
 			`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"` + hugeCommand + `"}}]}}`,
-			"[claude] [tool] [Bash] " + strings.Repeat("c", cliexec.MaxToolInput) + "...",
+			"[claude] [tool] [Bash] " + strings.Repeat("c", cliexec.MaxToolInput-3) + "...",
 		},
 		{
 			"tool_use Read summary",
@@ -105,7 +105,7 @@ func TestHandleStreamLineRendering(t *testing.T) {
 		{
 			"denied tool_result truncated at MaxText",
 			`{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"` + bigDenied + `"}]}}`,
-			"[claude] [tool] [denied] " + strings.Repeat("y", cliexec.MaxText) + "...",
+			"[claude] [tool] [denied] " + strings.Repeat("y", cliexec.MaxText-3) + "...",
 		},
 		{
 			"denied tool_result beside a result with array content",

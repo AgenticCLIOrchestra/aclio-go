@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestLog(t *testing.T) {
@@ -124,12 +125,20 @@ func TestTruncate(t *testing.T) {
 	}{
 		{"short", 10, "short"},
 		{"exactly", 7, "exactly"},
-		{"abcdef", 3, "abc..."},
-		{"žluťoučký", 4, "žluť..."}, // runes, never half a character
+		{"abcdefghij", 5, "ab..."},
+		{"abcdef", 3, "..."},
+		{"abcdef", 2, "ab"}, // no room for the ellipsis
+		{"abcdef", 0, ""},
+		{"žluťoučký", 7, "žluť..."}, // runes, never half a character
 		{"žluť", 4, "žluť"},         // 8 bytes, 4 runes: whole
+		{"žluťo", 4, "ž..."},
 	} {
-		if got := Truncate(c.s, c.max); got != c.want {
+		got := Truncate(c.s, c.max)
+		if got != c.want {
 			t.Errorf("Truncate(%q, %d) = %q, want %q", c.s, c.max, got, c.want)
+		}
+		if n := utf8.RuneCountInString(got); n > c.max {
+			t.Errorf("Truncate(%q, %d) has %d runes, more than max", c.s, c.max, n)
 		}
 	}
 }

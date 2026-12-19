@@ -487,3 +487,42 @@ func TestRunConcurrentSameNameSchemas(t *testing.T) {
 		t.Errorf("%d distinct prompt dumps, want %d", len(prompts), n)
 	}
 }
+
+// A successful run's output dump is named through cliexec.DebugName like the
+// call's other dumps, whatever the name: never written into a subdirectory or
+// outside TempDir, and "unnamed" for an empty name.
+func TestRunOutputDumpName(t *testing.T) {
+	for _, c := range []struct{ name, want string }{
+		{"Step/One", "step-one"},
+		{"../escaped", "---escaped"},
+		{"", "unnamed"},
+	} {
+		t.Run(c.want, func(t *testing.T) {
+			fakeCodex(t, resumedStream...)
+			tempDir := t.TempDir()
+			if _, _, err := Run(t.TempDir(), RunOpts{Prompt: "hi", Name: c.name, Ephemeral: true, TempDir: tempDir, LogWriter: &bytes.Buffer{}}); err != nil {
+				t.Fatal(err)
+			}
+			entries, _ := os.ReadDir(tempDir)
+			var names []string
+			for _, e := range entries {
+				names = append(names, e.Name())
+			}
+			var prompt, output string
+			for _, n := range names {
+				switch {
+				case strings.HasSuffix(n, "-"+c.want+"-prompt.md"):
+					prompt = n
+				case strings.HasSuffix(n, "-"+c.want+"-output.txt"):
+					output = n
+				}
+			}
+			if prompt == "" || output == "" || strings.TrimSuffix(prompt, "-prompt.md") != strings.TrimSuffix(output, "-output.txt") {
+				t.Fatalf("dumps = %v, want a prompt and an output dump named %q", names, c.want)
+			}
+			if data, _ := os.ReadFile(filepath.Join(tempDir, output)); string(data) != "hi" {
+				t.Errorf("output dump = %q, want %q", data, "hi")
+			}
+		})
+	}
+}

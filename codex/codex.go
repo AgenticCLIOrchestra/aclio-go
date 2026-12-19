@@ -197,7 +197,7 @@ func Run(absDir string, opts RunOpts) (string, *RunResult, error) {
 
 	priceRun(absDir, opts, result, priorFile{})
 	logUsage(logger, opts.Name, result)
-	cliexec.DebugString(opts.TempDir, stamp+"-"+cliexec.DebugName(opts.Name)+"-output.txt", result.FinalText)
+	debugOutput(opts.TempDir, stamp, opts.Name, result.FinalText)
 
 	return result.FinalText, result, nil
 }

@@ -26,6 +26,13 @@ func debugPrompt(tempDir, stamp, name, prompt string) {
 	cliexec.DebugString(tempDir, stamp+"-"+cliexec.DebugName(name)+"-prompt.md", prompt)
 }
 
+// debugOutput writes a successful call's final text to
+// {tempDir}/{stamp}-{name}-output.txt, as is: Codex's final message isn't JSON
+// in general.
+func debugOutput(tempDir, stamp, name, out string) {
+	cliexec.DebugString(tempDir, stamp+"-"+cliexec.DebugName(name)+"-output.txt", out)
+}
+
 // debugError writes a failed call's error to {tempDir}/{stamp}-{name}-error.txt,
 // so a call that produced no output still leaves a trace of what went wrong.
 func debugError(tempDir, stamp, name string, callErr error) {

@@ -5,6 +5,7 @@ package cliexec
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -222,6 +223,10 @@ func TestCaptureReturnsErrInterrupted(t *testing.T) {
 		if !errors.Is(err, ErrInterrupted) {
 			t.Errorf("Capture err = %v, want ErrInterrupted", err)
 		}
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
+			t.Errorf("errors.As(%v, *exec.ExitError) = false", err)
+		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("Capture did not return after interrupt")
 	}
@@ -319,5 +324,25 @@ func TestStubbornChildSigkilled(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("Capture did not return after escalation")
+	}
+}
+
+// An interrupted run's error is ErrInterrupted and still wraps the child's
+// *exec.ExitError, with the same message as before.
+func TestInterruptedWrapsExitError(t *testing.T) {
+	waitErr := exec.Command("sh", "-c", "exit 3").Run()
+	err := Interrupted(waitErr)
+	if !errors.Is(err, ErrInterrupted) {
+		t.Errorf("errors.Is(%v, ErrInterrupted) = false", err)
+	}
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != 3 {
+		t.Errorf("errors.As(%v, *exec.ExitError) = false", err)
+	}
+	if want := "interrupted by signal: exit status 3"; err.Error() != want {
+		t.Errorf("err = %q, want %q", err, want)
+	}
+	if err := Interrupted(nil); err != ErrInterrupted {
+		t.Errorf("Interrupted(nil) = %v, want the bare sentinel", err)
 	}
 }
