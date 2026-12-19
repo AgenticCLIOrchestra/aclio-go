@@ -10,9 +10,8 @@ type Model string
 // Codex models, current as of 2026-12 (codex debug models, codex-cli
 // 0.179.0): every model Codex's picker lists (visibility "list"),
 // including those that have an upgrade target; the internal models are left
-// out. Codex fetches its
-// catalog per account, so the models an account offers can differ and change
-// over time.
+// out. Codex fetches its catalog per account, so the models an account
+// offers can differ and change over time.
 const (
 	// Default leaves --model off, so Codex runs on its configured (or
 	// built-in) default model.
