@@ -136,7 +136,8 @@ type RunOpts struct {
 // last lines of its stderr (e.g. "Not logged in"), as
 // "codex: exit status 1: <reason>", with the exit error wrapped for
 // errors.As. The RunResult then comes back with the error, filled in as far
-// as the run got (thread id, and the usage and cost of what ran); it is nil
+// as the run got (thread id, and the usage and cost of what ran: none for a
+// resumed run that failed before its own turn started); it is nil
 // only for an error before the CLI is spawned (an invalid model, say).
 func Run(absDir string, opts RunOpts) (string, *RunResult, error) {
 	stamp := cliexec.DebugStamp()
@@ -172,20 +173,29 @@ func Run(absDir string, opts RunOpts) (string, *RunResult, error) {
 	// tells `codex exec` to read the prompt from stdin.
 	cmd.Stdin = strings.NewReader(opts.Prompt)
 
+	// A resumed thread's session file already holds the earlier runs' turns:
+	// count them, so a failed run is only priced for a turn of its own.
+	prior := countPriorTurns(absDir, opts)
+
 	result, err := runStream(cmd, opts.Stream, logger)
 	if err != nil {
 		// Report the run as far as it got: its thread, and the usage and cost
-		// of the responses that ran, from the session file.
+		// of the responses that ran, from the session file. A resumed run that
+		// never reached turn.started, or whose session file has no turn after
+		// those it held before, made no response of its own: the file's last
+		// turn is the previous run's, so the run is priced at nothing.
 		err = runError(err, result, tail)
 		debugError(opts.TempDir, stamp, opts.Name, err)
-		priceRun(absDir, opts, result)
+		if opts.ResumeSessionID == "" || result.turnStarted {
+			priceRun(absDir, opts, result, prior)
+		}
 		if result.ThreadID != "" {
 			logUsage(logger, opts.Name, result)
 		}
 		return result.FinalText, result, err
 	}
 
-	priceRun(absDir, opts, result)
+	priceRun(absDir, opts, result, priorTurns{})
 	logUsage(logger, opts.Name, result)
 	cliexec.DebugString(opts.TempDir, stamp+"-"+cliexec.DebugName(opts.Name)+"-output.txt", result.FinalText)
 

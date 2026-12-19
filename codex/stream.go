@@ -70,6 +70,8 @@ func handleStreamLine(line string, result *RunResult, logEvents bool, logger cli
 	switch event.Type {
 	case "thread.started":
 		result.ThreadID = event.ThreadID
+	case "turn.started":
+		result.turnStarted = true
 	case "turn.completed":
 		if event.Usage != nil {
 			result.Usage = *event.Usage

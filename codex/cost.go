@@ -195,13 +195,22 @@ const maxRolloutLine = 256 << 20
 // turn_id or root_turn_id is that turn's. Lines that aren't JSON, and records
 // of another turn, are skipped.
 func LastTurn(path string) ([]Response, error) {
+	responses, _, err := readTurns(path)
+	return responses, err
+}
+
+// readTurns reads the session file at path and returns the model responses
+// of its last turn (see LastTurn) and the number of turns (task_started
+// events) the file holds.
+func readTurns(path string) ([]Response, int, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer f.Close()
 
 	var turn string
+	var turns int
 	var responses []Response
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 1<<20), maxRolloutLine)
@@ -218,6 +227,7 @@ func LastTurn(path string) ([]Response, error) {
 		switch {
 		case l.Type == "event_msg" && l.Payload.Type == "task_started":
 			turn = l.Payload.TurnID
+			turns++
 			responses = nil
 		case l.Type == "token_usage_record" && l.Payload.Usage != nil && turn != "" &&
 			(l.Payload.TurnID == turn || l.Payload.RootTurnID == turn):
@@ -225,9 +235,9 @@ func LastTurn(path string) ([]Response, error) {
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return responses, nil
+	return responses, turns, nil
 }
 
 // Priced is a run's usage and cost, summed over its model responses.
@@ -271,29 +281,66 @@ func addUsage(a, b Usage) Usage {
 	}
 }
 
+// priorTurns is a resumed thread's session file and the number of turns it
+// held before the run (see countPriorTurns); the zero value is no file.
+type priorTurns struct {
+	path  string
+	turns int
+}
+
+// countPriorTurns counts the turns in the session file of the thread opts
+// resumes, before the CLI starts, so a failed run's pricing can tell its own
+// turn from the previous run's (see priceRun). It is the zero priorTurns for
+// a new thread, an --ephemeral run, or when the file can't be found or read.
+func countPriorTurns(absDir string, opts RunOpts) priorTurns {
+	if opts.Ephemeral || opts.ResumeSessionID == "" {
+		return priorTurns{}
+	}
+	path, err := sessionPath(absDir, opts, opts.ResumeSessionID)
+	if err != nil {
+		return priorTurns{}
+	}
+	_, turns, err := readTurns(path)
+	if err != nil {
+		return priorTurns{}
+	}
+	return priorTurns{path: path, turns: turns}
+}
+
+// sessionPath finds threadID's session file in the sessions directory
+// opts.Env names (see SessionsDir), a relative one taken from absDir.
+func sessionPath(absDir string, opts RunOpts, threadID string) (string, error) {
+	dir, err := SessionsDir(opts.Env)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(absDir, dir)
+	}
+	return SessionFile(dir, threadID)
+}
+
 // priceRun replaces result's usage, taken from the stream's turn.completed
 // (a resumed thread's running total), with the run's own from its session
 // file, and prices it. A response naming no model is priced as opts.Model
 // when that is set. When the run is --ephemeral, or its session file or the
 // file's last turn can't be found or read, result is left as it is: the
-// stream's usage, and no cost.
-func priceRun(absDir string, opts RunOpts, result *RunResult) {
+// stream's usage, and no cost. So it is when prior names the same file and
+// the file holds no more turns than prior counted: its last turn is then an
+// earlier run's, not this one's.
+func priceRun(absDir string, opts RunOpts, result *RunResult, prior priorTurns) {
 	if opts.Ephemeral || result == nil || result.ThreadID == "" {
 		return
 	}
-	dir, err := SessionsDir(opts.Env)
+	path, err := sessionPath(absDir, opts, result.ThreadID)
 	if err != nil {
 		return
 	}
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(absDir, dir)
-	}
-	path, err := SessionFile(dir, result.ThreadID)
-	if err != nil {
-		return
-	}
-	responses, err := LastTurn(path)
+	responses, turns, err := readTurns(path)
 	if err != nil || len(responses) == 0 {
+		return
+	}
+	if prior.path == path && turns <= prior.turns {
 		return
 	}
 	for i := range responses {
