@@ -35,8 +35,11 @@ func Validate(schema, doc []byte) error {
 // A generated schema describes what a model should write, which never
 // includes null in DialectClaude, nor for a field without omitempty or
 // omitzero in DialectOpenAIStrict unless it is a pointer. encoding/json
-// writes a nil pointer, slice or map as null, so v must have such fields set
-// (or tagged omitempty) for ValidateValue to pass.
+// writes a nil pointer, slice or map as null, so for ValidateValue to pass:
+// in DialectClaude, set such fields or tag them omitempty; in
+// DialectOpenAIStrict, set them (a nil pointer is fine), since every property
+// is required there and a zero omitempty or omitzero field is left out of the
+// document, so it fails with "missing properties".
 func ValidateValue(schema []byte, v any) error {
 	doc, err := json.Marshal(v)
 	if err != nil {

@@ -296,7 +296,7 @@ Follows `encoding/json` semantics: tag names, `-` skips, `,string` on a scalar b
 - `time.Time` → `{"type": "string", "format": "date-time"}`, `[]byte` → base64 string, but `[N]byte` → array of integers, a type implementing `encoding.TextMarshaler` (and not `json.Marshaler`) → string, `any`/`json.RawMessage` → unconstrained (in the Claude dialect; an error in the strict one, see [Dialects](#dialects))
 - recursive types return an error instead of looping
 
-`jsonschema.Validate(schema, doc)` and `ValidateValue(schema, v)` check a document (or `v`'s `json.Marshal` output) against a schema. `format` is an annotation there, as in draft 2020-12 and Claude's `--json-schema`: it isn't asserted. A generated schema never allows `null` in the Claude dialect, nor in the strict one for a non-pointer field without `omitempty`/`omitzero`, while `encoding/json` writes a nil pointer, slice or map as `null`: set such fields (or tag them `omitempty`) for `ValidateValue` to pass.
+`jsonschema.Validate(schema, doc)` and `ValidateValue(schema, v)` check a document (or `v`'s `json.Marshal` output) against a schema. `format` is an annotation there, as in draft 2020-12 and Claude's `--json-schema`: it isn't asserted. A generated schema never allows `null` in the Claude dialect, nor in the strict one for a non-pointer field without `omitempty`/`omitzero`, while `encoding/json` writes a nil pointer, slice or map as `null`: for `ValidateValue` to pass, set such fields or tag them `omitempty` in the Claude dialect; in the strict one, set them (a nil pointer is fine), as every property is required there and a zero `omitempty`/`omitzero` field is left out of the document, so it fails with "missing properties".
 
 ### Dialects
 
