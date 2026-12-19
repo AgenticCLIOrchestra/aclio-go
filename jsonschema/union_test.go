@@ -275,3 +275,56 @@ func TestUnionOfDropsItemsFormat(t *testing.T) {
 		t.Errorf("l = %v, want %v", l, want)
 	}
 }
+
+// An "anything" variant must not hide a type conflict between the typed
+// variants, wherever it sits in the argument list or the nesting.
+func TestUnionOfAnyDoesNotHideConflict(t *testing.T) {
+	type anyV struct {
+		V any `json:"v"`
+	}
+	type intV struct {
+		V int `json:"v"`
+	}
+	type strV struct {
+		V string `json:"v"`
+	}
+	orders := [][]any{
+		{anyV{}, intV{}, strV{}},
+		{intV{}, anyV{}, strV{}},
+		{intV{}, strV{}, anyV{}},
+	}
+	for _, o := range orders {
+		_, err := UnionOf(o...)
+		if err == nil || !strings.Contains(err.Error(), `field "v"`) {
+			t.Errorf("UnionOf(%T, %T, %T) error = %v, want conflict on field \"v\"", o[0], o[1], o[2], err)
+		}
+	}
+
+	type anyD struct {
+		D struct{ X any } `json:"d"`
+	}
+	type intD struct {
+		D struct{ X int } `json:"d"`
+	}
+	type strD struct {
+		D struct{ X string } `json:"d"`
+	}
+	for _, o := range [][]any{{anyD{}, intD{}, strD{}}, {intD{}, strD{}, anyD{}}} {
+		_, err := UnionOf(o...)
+		if err == nil || !strings.Contains(err.Error(), `field "d.X"`) && !strings.Contains(err.Error(), `field "d.x"`) {
+			t.Errorf("nested: error = %v, want conflict on d.x", err)
+		}
+	}
+
+	// Without a conflict, the result is {} in every order.
+	for _, o := range [][]any{{anyV{}, intV{}}, {intV{}, anyV{}}} {
+		got, err := UnionOf(o...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := got["properties"].(map[string]any)["v"].(map[string]any)
+		if len(v) != 0 {
+			t.Errorf("v = %v, want {}", v)
+		}
+	}
+}

@@ -61,9 +61,13 @@ func UnionOf(values ...any) (map[string]any, error) {
 		}
 	}
 
+	final := make(map[string]any, len(merged))
+	for name, prop := range merged {
+		final[name] = finalizeAny(prop.(map[string]any))
+	}
 	return map[string]any{
 		"type":                 "object",
-		"properties":           merged,
+		"properties":           final,
 		"additionalProperties": false,
 	}, nil
 }
@@ -85,8 +89,26 @@ func mergeSchema(path string, a, b map[string]any) (map[string]any, error) {
 	// marshallers) has no type; the union of anything and X is anything.
 	_, aTyped := a["type"]
 	_, bTyped := b["type"]
+	// The typed side is still merged with every later variant, so a type
+	// conflict among typed variants errors whatever the argument order;
+	// anyMarker records that the result widens to {} (see finalizeAny).
 	if !aTyped || !bTyped {
+		out[anyMarker] = true
+		typed := b
+		if !bTyped {
+			typed = a
+		}
+		if _, ok := typed["type"]; ok {
+			for k, v := range typed {
+				if k != "description" {
+					out[k] = v
+				}
+			}
+		}
 		return out, nil
+	}
+	if a[anyMarker] != nil || b[anyMarker] != nil {
+		out[anyMarker] = true
 	}
 	if !reflect.DeepEqual(a["type"], b["type"]) {
 		return nil, fmt.Errorf("field %q: conflicting types %v and %v", path, a["type"], b["type"])
@@ -153,7 +175,7 @@ func mergeSchema(path string, a, b map[string]any) (map[string]any, error) {
 
 	for key, value := range a {
 		switch key {
-		case "type", "enum", "description", "properties", "required", "additionalProperties", "items":
+		case "type", "enum", "description", "properties", "required", "additionalProperties", "items", anyMarker:
 			continue
 		}
 		if other, ok := b[key]; ok && reflect.DeepEqual(value, other) {
@@ -161,6 +183,39 @@ func mergeSchema(path string, a, b map[string]any) (map[string]any, error) {
 		}
 	}
 	return out, nil
+}
+
+// anyMarker is an internal key on a merged schema marking that some variant
+// allows anything there; finalizeAny turns such schemas into {} (keeping the
+// description) once every variant has been merged.
+const anyMarker = "\x00any"
+
+func finalizeAny(s map[string]any) map[string]any {
+	if s[anyMarker] != nil {
+		out := map[string]any{}
+		if d, ok := s["description"]; ok {
+			out["description"] = d
+		}
+		return out
+	}
+	out := make(map[string]any, len(s))
+	for k, v := range s {
+		out[k] = v
+	}
+	if props, ok := s["properties"].(map[string]any); ok {
+		np := make(map[string]any, len(props))
+		for n, p := range props {
+			np[n] = finalizeAny(p.(map[string]any))
+		}
+		out["properties"] = np
+	}
+	if items, ok := s["items"].(map[string]any); ok {
+		out["items"] = finalizeAny(items)
+	}
+	if ap, ok := s["additionalProperties"].(map[string]any); ok {
+		out["additionalProperties"] = finalizeAny(ap)
+	}
+	return out
 }
 
 // mergeDescriptions concatenates two descriptions, skipping empty and
