@@ -212,7 +212,10 @@ func writeJSON(s *Session, v any) error {
 // turn, and returns an error wrapping ErrInterrupted once it has: the session
 // stays usable. If the CLI hasn't stopped within the grace window, or a
 // second signal arrives, the CLI is killed and the session ends. A turn the
-// CLI reports as failed is an error. If the CLI is gone, Send returns an
+// CLI reports as failed is an error. A failed or interrupted turn still
+// returns its result line beside the error (SendStructured: its RunResult),
+// for its session id, cost and usage; it is empty (nil) only when the CLI
+// reported none, e.g. when it was killed. If the CLI is gone, Send returns an
 // error wrapping ErrSessionEnded.
 func Send(s *Session, prompt string) (string, error) {
 	out, _, err := send(s, prompt)
@@ -278,8 +281,8 @@ func send(s *Session, prompt string) (string, *RunResult, error) {
 				id := parsed.SessionID
 				s.sessionID.Store(&id)
 			}
+			logUsage(logger, opts.Name, parsed)
 			if err == nil {
-				logUsage(logger, opts.Name, parsed)
 				err = resultErr(parsed)
 			}
 		} else if err == nil {
@@ -287,10 +290,7 @@ func send(s *Session, prompt string) (string, *RunResult, error) {
 		}
 	}
 	debugError(opts.TempDir, stamp, opts.Name, err)
-	if err != nil {
-		return "", parsed, err
-	}
-	return out, parsed, nil
+	return out, parsed, err
 }
 
 // resultErr turns a result the CLI marked as failed into an error: one
@@ -302,13 +302,23 @@ func resultErr(r *RunResult) error {
 	if !r.IsError {
 		return nil
 	}
+	return fmt.Errorf("claude turn failed: %s", failureReason(r))
+}
+
+// failureReason is what a result the CLI marked as failed says went wrong:
+// its subtype, then its errors or else its result text; "" when the result
+// isn't an error.
+func failureReason(r *RunResult) string {
+	if !r.IsError {
+		return ""
+	}
 	msg := r.Subtype
 	if len(r.Errors) > 0 {
 		msg += ": " + string(r.Errors)
 	} else if r.Result != "" {
 		msg += ": " + r.Result
 	}
-	return fmt.Errorf("claude turn failed: %s", msg)
+	return msg
 }
 
 // turn writes the user message and reads the stream until the turn's result.

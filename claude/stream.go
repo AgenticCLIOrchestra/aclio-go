@@ -11,7 +11,8 @@ import (
 )
 
 // runStream drives cmd in streaming mode and returns the CLI's result blob (the
-// last "result" line). Every other event is logged to logger under a
+// last "result" line), beside the stream's error when the CLI failed after
+// reporting one (an error_max_turns result and exit status 1, say). Every other event is logged to logger under a
 // uniform, greppable taxonomy — one line each, all led by the logger's prefix ("[claude]",
 // or "[claude] [name]" for a named run): [thinking] / [text] (trimmed,
 // truncated), [tool] [<Name>] <summary>, [tool] [denied] <content> for a
@@ -26,7 +27,7 @@ func runStream(cmd *exec.Cmd, logger cliexec.Logger) (string, error) {
 		handleStreamLine(line, &lastResultLine, logger)
 	})
 	if err != nil {
-		return "", err
+		return lastResultLine, err
 	}
 
 	if lastResultLine == "" {

@@ -366,23 +366,28 @@ func envKeys(env []string, skip map[string]string) []string {
 }
 
 // Run routes the request to the selected provider and returns a normalized
-// Result. When a Codex run fails, the Result comes back with the error,
-// filled in as far as the run got (SessionID, and the usage and cost of what
-// ran), and the error carries the reason Codex gave (see codex.Run).
+// Result. When a run fails, the Result comes back with the error, filled in
+// as far as the run got (SessionID, and the usage and cost of what ran), and
+// the error carries the reason the CLI gave (see claude.Run and codex.Run).
+// A Claude run's Result is empty only when the CLI reported no result (it
+// was killed, say, or never started).
 func Run(req Request) (Result, error) {
 	switch req.Provider {
 	case Claude:
 		opts := claudeOpts(req)
 		out, err := claude.Run(req.Dir, opts)
-		if err != nil {
+		if out == "" {
 			return Result{}, err
 		}
-		parsed, err := claude.ParseResult(out)
-		if err != nil {
-			return Result{}, fmt.Errorf("parsing claude output: %w", err)
+		parsed, perr := claude.ParseResult(out)
+		if perr != nil {
+			if err != nil {
+				return Result{}, err
+			}
+			return Result{}, fmt.Errorf("parsing claude output: %w", perr)
 		}
 		parsed.OwnTotals, parsed.SessionTotals = claude.SplitTotals(parsed, opts.ResumeTotals)
-		return claudeResult(parsed), nil
+		return claudeResult(parsed), err
 	case Codex:
 		if err := checkCodex(req); err != nil {
 			return Result{}, err

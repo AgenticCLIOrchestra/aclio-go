@@ -17,10 +17,11 @@ import (
 // stream-json protocol: each user message gets an init, an assistant line and
 // a result whose structured_output counts the turns and whose total cost
 // grows by 0.01 a turn; an interrupt gets a control_response and an aborted
-// result; a message containing "die" makes it exit; one containing "ask" makes
-// it send its own control_request first and wait for the reply; one containing
-// "bigint" gets a result whose structured_output n is 2^53+1. Its argv is
-// written to args.txt in the returned dir.
+// result; a message containing "die" makes it exit; one containing "fail"
+// gets an error_max_turns result costing 0.01 like any turn; one containing
+// "ask" makes it send its own control_request first and wait for the reply;
+// one containing "bigint" gets a result whose structured_output n is 2^53+1.
+// Its argv is written to args.txt in the returned dir.
 func fakeSessionCLI(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -45,6 +46,11 @@ while IFS= read -r line; do
       case "$line" in *plain*)
         n=$((n+1))
         printf '{"type":"result","subtype":"success","session_id":"s1","result":"just text","total_cost_usd":0.0%d,"usage":{"input_tokens":10,"output_tokens":5}}\n' "$n"
+        continue ;;
+      esac
+      case "$line" in *fail*)
+        n=$((n+1))
+        printf '{"type":"result","subtype":"error_max_turns","is_error":true,"session_id":"s1","total_cost_usd":0.0%d,"usage":{"input_tokens":1,"output_tokens":1}}\n' "$n"
         continue ;;
       esac
       case "$line" in *ask*)

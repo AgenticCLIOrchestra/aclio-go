@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -19,12 +20,18 @@ import (
 // and prints lines, standing in for the real CLI.
 func fakeCLI(t *testing.T, name string, lines ...string) {
 	t.Helper()
+	fakeCLIExit(t, name, 0, lines...)
+}
+
+// fakeCLIExit is fakeCLI exiting with code once it has printed lines.
+func fakeCLIExit(t *testing.T, name string, code int, lines ...string) {
+	t.Helper()
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out.jsonl")
 	if err := os.WriteFile(out, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\ncat >/dev/null\ncat '" + out + "'\n"
+	script := "#!/bin/sh\ncat >/dev/null\ncat '" + out + "'\nexit " + strconv.Itoa(code) + "\n"
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
