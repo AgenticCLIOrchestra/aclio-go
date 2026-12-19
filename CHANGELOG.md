@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.3] - 2026-12-19
+
+### Fixed
+- A resumed Codex run (`RunOpts.ResumeSessionID`, and so every `aclio` Codex session turn after the first) that failed before its own turn started was charged the previous run's turn: its `RunResult` (and `aclio.Result`) got that turn's usage, cost and model, with a `[usage]` line, and summing costs across turns counted it twice. `codex.Run` priced the session file's last turn whenever the stream named a thread, but Codex prints `thread.started` before it starts the turn, so a run that died in between (a failed `turn/start`, a network error, ctrl+c) left only earlier turns in the file. A failed resumed run is now priced only when its stream reached `turn.started` and its session file has a turn started since the CLI was launched (its session file grew by one with a task_started); otherwise it gets no usage, no cost and no `[usage]` line. Successful runs and new threads are priced as before
+- Tests: a failed resume with no `turn.started`, and one with `turn.started` but no new turn in the session file, get nothing; a failed resume whose turn wrote one response is priced for that response only
+
 ## [0.24.2] - 2026-12-19
 
 ### Fixed
@@ -21,12 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `claude.Send` on a failed or interrupted turn returned `""`; it now returns the turn's result line beside the error, and an interrupted turn logs its `[cache]` line too
 - `aclio.Run` and `aclio.RunStructured` on Claude return the `Result` (`SessionID`, usage, `CostUSD`) beside the error whenever the CLI reported a result, as on Codex. The `Result` is still empty when the CLI reported none (it was killed, or never started)
 - Tests: `TestRunStreamKeepsResultOnFailure`, `TestRunFailureKeepsResult`, `TestRunFailureResultText`, `TestRunFailureWithoutResult`, `TestRunStructuredFailureKeepsResult`, `TestSessionFailedTurnKeepsResult`, `TestSessionInterruptKeepsResult`, and root-package `TestRunClaudeFailure`, `TestRunStructuredClaudeFailure` and `TestSendClaudeFailure`, with fake `claude` CLIs printing an `is_error` result and exiting 1
-
-## [0.24.2] - 2026-12-19
-
-### Fixed
-- A resumed Codex run (`RunOpts.ResumeSessionID`, and so every `aclio` Codex session turn after the first) that failed before its own turn started was charged the previous run's turn: its `RunResult` (and `aclio.Result`) got that turn's usage, cost and model, with a `[usage]` line, and summing costs across turns counted it twice. `codex.Run` priced the session file's last turn whenever the stream named a thread, but Codex prints `thread.started` before it starts the turn, so a run that died in between (a failed `turn/start`, a network error, ctrl+c) left only earlier turns in the file. A failed resumed run is now priced only when its stream reached `turn.started` and its session file holds more turns than it did before the CLI started; otherwise it gets no usage, no cost and no `[usage]` line. Successful runs and new threads are priced as before
-- Tests: a failed resume with no `turn.started`, and one with `turn.started` but no new turn in the session file, get nothing; a failed resume whose turn wrote one response is priced for that response only
 
 ## [0.24.0] - 2026-12-19
 
@@ -328,6 +328,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.24.3]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.2...v0.24.3
 [0.24.2]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.1...v0.24.2
 [0.24.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.23.1...v0.24.0

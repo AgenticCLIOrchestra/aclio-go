@@ -174,8 +174,8 @@ func Run(absDir string, opts RunOpts) (string, *RunResult, error) {
 	cmd.Stdin = strings.NewReader(opts.Prompt)
 
 	// A resumed thread's session file already holds the earlier runs' turns:
-	// count them, so a failed run is only priced for a turn of its own.
-	prior := countPriorTurns(absDir, opts)
+	// note its size, so a failed run is only priced for a turn of its own.
+	prior := statPrior(absDir, opts)
 
 	result, err := runStream(cmd, opts.Stream, logger)
 	if err != nil {
@@ -195,7 +195,7 @@ func Run(absDir string, opts RunOpts) (string, *RunResult, error) {
 		return result.FinalText, result, err
 	}
 
-	priceRun(absDir, opts, result, priorTurns{})
+	priceRun(absDir, opts, result, priorFile{})
 	logUsage(logger, opts.Name, result)
 	cliexec.DebugString(opts.TempDir, stamp+"-"+cliexec.DebugName(opts.Name)+"-output.txt", result.FinalText)
 

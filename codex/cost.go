@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -195,22 +196,13 @@ const maxRolloutLine = 256 << 20
 // turn_id or root_turn_id is that turn's. Lines that aren't JSON, and records
 // of another turn, are skipped.
 func LastTurn(path string) ([]Response, error) {
-	responses, _, err := readTurns(path)
-	return responses, err
-}
-
-// readTurns reads the session file at path and returns the model responses
-// of its last turn (see LastTurn) and the number of turns (task_started
-// events) the file holds.
-func readTurns(path string) ([]Response, int, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	defer f.Close()
 
 	var turn string
-	var turns int
 	var responses []Response
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 1<<20), maxRolloutLine)
@@ -227,7 +219,6 @@ func readTurns(path string) ([]Response, int, error) {
 		switch {
 		case l.Type == "event_msg" && l.Payload.Type == "task_started":
 			turn = l.Payload.TurnID
-			turns++
 			responses = nil
 		case l.Type == "token_usage_record" && l.Payload.Usage != nil && turn != "" &&
 			(l.Payload.TurnID == turn || l.Payload.RootTurnID == turn):
@@ -235,9 +226,9 @@ func readTurns(path string) ([]Response, int, error) {
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	return responses, turns, nil
+	return responses, nil
 }
 
 // Priced is a run's usage and cost, summed over its model responses.
@@ -281,30 +272,58 @@ func addUsage(a, b Usage) Usage {
 	}
 }
 
-// priorTurns is a resumed thread's session file and the number of turns it
-// held before the run (see countPriorTurns); the zero value is no file.
-type priorTurns struct {
-	path  string
-	turns int
+// priorFile is a resumed thread's session file and its size before the run
+// (see statPrior); the zero value is no file.
+type priorFile struct {
+	path string
+	size int64
 }
 
-// countPriorTurns counts the turns in the session file of the thread opts
+// statPrior records the path and size of the session file of the thread opts
 // resumes, before the CLI starts, so a failed run's pricing can tell its own
-// turn from the previous run's (see priceRun). It is the zero priorTurns for
-// a new thread, an --ephemeral run, or when the file can't be found or read.
-func countPriorTurns(absDir string, opts RunOpts) priorTurns {
+// turn from the previous run's (see priceRun). It costs one stat. It is the
+// zero priorFile for a new thread, an --ephemeral run, or when the file can't
+// be found.
+func statPrior(absDir string, opts RunOpts) priorFile {
 	if opts.Ephemeral || opts.ResumeSessionID == "" {
-		return priorTurns{}
+		return priorFile{}
 	}
 	path, err := sessionPath(absDir, opts, opts.ResumeSessionID)
 	if err != nil {
-		return priorTurns{}
+		return priorFile{}
 	}
-	_, turns, err := readTurns(path)
+	fi, err := os.Stat(path)
 	if err != nil {
-		return priorTurns{}
+		return priorFile{}
 	}
-	return priorTurns{path: path, turns: turns}
+	return priorFile{path: path, size: fi.Size()}
+}
+
+// startedAfter reports whether the session file at path holds a task_started
+// event after its first size bytes, that is, a turn begun since the file had
+// that size. A file that can't be read, or is shorter than size, has none.
+func startedAfter(path string, size int64) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if _, err := f.Seek(size, io.SeekStart); err != nil {
+		return false
+	}
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 1<<20), maxRolloutLine)
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if !bytes.Contains(line, []byte(`"task_started"`)) {
+			continue
+		}
+		var l rolloutLine
+		if json.Unmarshal(line, &l) == nil && l.Type == "event_msg" && l.Payload.Type == "task_started" {
+			return true
+		}
+	}
+	return false
 }
 
 // sessionPath finds threadID's session file in the sessions directory
@@ -326,9 +345,9 @@ func sessionPath(absDir string, opts RunOpts, threadID string) (string, error) {
 // when that is set. When the run is --ephemeral, or its session file or the
 // file's last turn can't be found or read, result is left as it is: the
 // stream's usage, and no cost. So it is when prior names the same file and
-// the file holds no more turns than prior counted: its last turn is then an
+// the file holds no turn started after the size prior recorded: its last turn is then an
 // earlier run's, not this one's.
-func priceRun(absDir string, opts RunOpts, result *RunResult, prior priorTurns) {
+func priceRun(absDir string, opts RunOpts, result *RunResult, prior priorFile) {
 	if opts.Ephemeral || result == nil || result.ThreadID == "" {
 		return
 	}
@@ -336,11 +355,11 @@ func priceRun(absDir string, opts RunOpts, result *RunResult, prior priorTurns) 
 	if err != nil {
 		return
 	}
-	responses, turns, err := readTurns(path)
+	responses, err := LastTurn(path)
 	if err != nil || len(responses) == 0 {
 		return
 	}
-	if prior.path == path && turns <= prior.turns {
+	if prior.path == path && !startedAfter(path, prior.size) {
 		return
 	}
 	for i := range responses {

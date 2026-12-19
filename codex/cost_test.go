@@ -251,7 +251,7 @@ func TestPriceRun(t *testing.T) {
 	writeSession(t, filepath.Join(home, "sessions"), "resumed.jsonl", "rollout-2026-12-19T10-00-00-"+fixtureThread+".jsonl")
 
 	result := &RunResult{ThreadID: fixtureThread, Usage: streamTotal}
-	priceRun(t.TempDir(), RunOpts{Env: []string{"CODEX_HOME=" + home}}, result, priorTurns{})
+	priceRun(t.TempDir(), RunOpts{Env: []string{"CODEX_HOME=" + home}}, result, priorFile{})
 	wantUsage := Usage{InputTokens: 13983, CachedInputTokens: 13963, OutputTokens: 5}
 	if result.Usage != wantUsage || !near(result.CostUSD, 0.0059452) || result.Model != "gpt-6.3-astra" || result.Unpriced != nil {
 		t.Errorf("result = %+v", result)
@@ -263,7 +263,7 @@ func TestPriceRunRelativeHome(t *testing.T) {
 	absDir := t.TempDir()
 	writeSession(t, filepath.Join(absDir, "home", "sessions"), "resumed.jsonl", "rollout-2026-12-19T10-00-00-"+fixtureThread+".jsonl")
 	result := &RunResult{ThreadID: fixtureThread, Usage: streamTotal}
-	priceRun(absDir, RunOpts{Env: []string{"CODEX_HOME=home"}}, result, priorTurns{})
+	priceRun(absDir, RunOpts{Env: []string{"CODEX_HOME=home"}}, result, priorFile{})
 	if result.Usage.InputTokens != 13983 || !near(result.CostUSD, 0.0059452) {
 		t.Errorf("result = %+v", result)
 	}
@@ -285,13 +285,13 @@ func TestPriceRunModelFallback(t *testing.T) {
 	env := []string{"CODEX_HOME=" + home}
 
 	result := &RunResult{ThreadID: fixtureThread}
-	priceRun(t.TempDir(), RunOpts{Model: "gpt-6.3-astra", Env: env}, result, priorTurns{})
+	priceRun(t.TempDir(), RunOpts{Model: "gpt-6.3-astra", Env: env}, result, priorFile{})
 	if !near(result.CostUSD, 0.0274592) || result.Model != "gpt-6.3-astra" || result.Unpriced != nil {
 		t.Errorf("with a model: result = %+v", result)
 	}
 
 	result = &RunResult{ThreadID: fixtureThread}
-	priceRun(t.TempDir(), RunOpts{Env: env}, result, priorTurns{})
+	priceRun(t.TempDir(), RunOpts{Env: env}, result, priorFile{})
 	if result.CostUSD != 0 || result.Usage.InputTokens != 13865 || !slices.Equal(result.Unpriced, []string{""}) {
 		t.Errorf("without a model: result = %+v", result)
 	}
@@ -329,7 +329,7 @@ func TestPriceRunLeavesStreamUsage(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			result := &RunResult{ThreadID: tc.thread, Usage: streamTotal}
-			priceRun(t.TempDir(), tc.opts, result, priorTurns{})
+			priceRun(t.TempDir(), tc.opts, result, priorFile{})
 			if result.Usage != streamTotal || result.CostUSD != 0 || result.Model != "" || result.Unpriced != nil {
 				t.Errorf("result = %+v", result)
 			}
