@@ -25,8 +25,10 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/agenticcliorchestra/aclio-go/claude"
 	"github.com/agenticcliorchestra/aclio-go/codex"
@@ -137,9 +139,12 @@ type Request struct {
 	// and expands no ${VAR}: an Env entry KEY: "${KEY}" passes KEY on from
 	// the CLI's environment, a header "${VAR}" or an Authorization header
 	// "Bearer ${VAR}" takes its value from VAR, and any other ${ is an error.
-	// A stdio server gets only Codex's default variables (HOME, PATH, USER,
-	// ...) plus its Env, not the host's or Request.Env's environment as on
-	// Claude: list any other variable it needs as KEY: "${KEY}".
+	// A stdio server gets Request.Env, as on Claude: each of its keys not
+	// already in the server's Env is passed on by name (env_vars), its value
+	// copied from the CLI's environment, never on the command line. Beyond
+	// that it gets only Codex's default variables (HOME, PATH, USER, ...)
+	// plus its Env, not the host's environment as on Claude: list any other
+	// host variable it needs as KEY: "${KEY}".
 	// To narrow the tools or set timeouts, set CodexOpts.MCPServers, which
 	// then replaces these.
 	MCPServers map[string]MCPServer
@@ -218,7 +223,7 @@ func checkCodex(req Request) error {
 	if req.CodexOpts != nil && req.CodexOpts.MCPServers != nil {
 		return nil
 	}
-	_, err := codexMCPServers(req.MCPServers)
+	_, err := codexMCPServers(req.MCPServers, req.Env)
 	return err
 }
 
@@ -235,7 +240,14 @@ var bearerRefRegex = regexp.MustCompile(`^Bearer \$\{([A-Za-z_][A-Za-z0-9_]*)\}$
 // (env_http_headers), and an Authorization header "Bearer ${VAR}" sent from
 // VAR (bearer_token_env_var). Any other ${ in a value is an error, as is an
 // SSE server (Codex has stdio and streamable HTTP only) or another type.
-func codexMCPServers(servers map[string]MCPServer) (map[string]codex.MCPServer, error) {
+//
+// A stdio server also gets every key of env (Request.Env, already in Codex's
+// environment) as env_vars, as it would inherit them on Claude, except a key
+// its Env sets to a literal value, which wins there as on Claude. Only names
+// go on the command line, sorted and deduplicated; a key that isn't valid
+// UTF-8 is left out, as Codex's config can't name it. An HTTP server gets
+// none: it has no process environment.
+func codexMCPServers(servers map[string]MCPServer, env []string) (map[string]codex.MCPServer, error) {
 	if len(servers) == 0 {
 		return nil, nil
 	}
@@ -248,11 +260,13 @@ func codexMCPServers(servers map[string]MCPServer) (map[string]codex.MCPServer, 
 			return nil
 		}
 		c := codex.MCPServer{Command: s.Command, Args: s.Args, URL: s.URL}
+		stdio := false
 		switch s.Type {
 		case "", "stdio":
 			if s.URL != "" {
 				return nil, fmt.Errorf("aclio: MCP server %q is a stdio server (type %q) but has a url", name, s.Type)
 			}
+			stdio = true
 		case "http":
 			if s.Command != "" {
 				return nil, fmt.Errorf("aclio: MCP server %q of type http has a command", name)
@@ -286,7 +300,11 @@ func codexMCPServers(servers map[string]MCPServer) (map[string]codex.MCPServer, 
 			}
 			c.Env[k] = v
 		}
+		if stdio {
+			c.EnvVars = append(c.EnvVars, envKeys(env, c.Env)...)
+		}
 		sort.Strings(c.EnvVars)
+		c.EnvVars = slices.Compact(c.EnvVars)
 		for h, v := range s.Headers {
 			if m := envRefRegex.FindStringSubmatch(v); m != nil {
 				if c.EnvHTTPHeaders == nil {
@@ -310,6 +328,23 @@ func codexMCPServers(servers map[string]MCPServer) (map[string]codex.MCPServer, 
 		out[name] = c
 	}
 	return out, nil
+}
+
+// envKeys is the keys of env's KEY=VALUE entries, leaving out those in skip,
+// entries without a key and keys that aren't valid UTF-8.
+func envKeys(env []string, skip map[string]string) []string {
+	var keys []string
+	for _, e := range env {
+		k, _, ok := strings.Cut(e, "=")
+		if !ok || k == "" || !utf8.ValidString(k) {
+			continue
+		}
+		if _, set := skip[k]; set {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	return keys
 }
 
 // Run routes the request to the selected provider and returns a normalized
@@ -437,7 +472,7 @@ func codexOpts(req Request) codex.RunOpts {
 		opts.Ephemeral = e.Ephemeral
 		opts.TempDir = e.TempDir
 	}
-	opts.MCPServers, _ = codexMCPServers(req.MCPServers)
+	opts.MCPServers, _ = codexMCPServers(req.MCPServers, req.Env)
 	if e := req.CodexOpts; e != nil && e.MCPServers != nil {
 		opts.MCPServers = e.MCPServers
 	}

@@ -339,6 +339,38 @@ func TestCodexMCPServers(t *testing.T) {
 	}
 }
 
+// A stdio server gets Request.Env's keys as env_vars, as it would inherit
+// them on Claude, unless its Env sets them literally; an HTTP server and
+// CodexOpts.MCPServers get none.
+func TestCodexMCPServersRequestEnv(t *testing.T) {
+	req := Request{
+		Provider: Codex,
+		Env:      []string{"A=1", "B=2", "A=3", "C=4", "NOEQUALS", "=x", "\xff=bad"},
+		MCPServers: map[string]MCPServer{
+			"s":    {Command: "s-mcp", Env: map[string]string{"B": "x", "C": "${C}"}},
+			"t":    {Type: "stdio", Command: "t-mcp"},
+			"docs": {Type: "http", URL: "https://docs.example.com/mcp"},
+		},
+	}
+	if err := checkCodex(req); err != nil {
+		t.Fatalf("checkCodex = %v", err)
+	}
+	want := map[string]codex.MCPServer{
+		"s":    {Command: "s-mcp", Env: map[string]string{"B": "x"}, EnvVars: []string{"A", "C"}},
+		"t":    {Command: "t-mcp", EnvVars: []string{"A", "B", "C"}},
+		"docs": {URL: "https://docs.example.com/mcp"},
+	}
+	if got := codexOpts(req).MCPServers; !reflect.DeepEqual(got, want) {
+		t.Errorf("MCPServers = %+v, want %+v", got, want)
+	}
+
+	own := map[string]codex.MCPServer{"b": {Command: "b-mcp"}}
+	req.CodexOpts = &codex.RunOpts{MCPServers: own}
+	if got := codexOpts(req).MCPServers; !reflect.DeepEqual(got, map[string]codex.MCPServer{"b": {Command: "b-mcp"}}) {
+		t.Errorf("CodexOpts.MCPServers changed: %+v", got)
+	}
+}
+
 // What Codex can't run as asked fails before any CLI starts: an SSE or
 // unknown transport, or a ${VAR} Codex has no way to read.
 func TestCodexRejectsUnmappableMCPServers(t *testing.T) {
