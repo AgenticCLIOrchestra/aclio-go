@@ -348,7 +348,9 @@ func envKeys(env []string, skip map[string]string) []string {
 }
 
 // Run routes the request to the selected provider and returns a normalized
-// Result.
+// Result. When a Codex run fails, the Result comes back with the error,
+// filled in as far as the run got (SessionID, and the usage and cost of what
+// ran), and the error carries the reason Codex gave (see codex.Run).
 func Run(req Request) (Result, error) {
 	switch req.Provider {
 	case Claude:
@@ -368,11 +370,11 @@ func Run(req Request) (Result, error) {
 			return Result{}, err
 		}
 		text, result, err := codex.Run(req.Dir, codexOpts(req))
-		if err != nil {
+		if result == nil {
 			return Result{}, err
 		}
 		result.FinalText = text
-		return codexResult(result), nil
+		return codexResult(result), err
 	default:
 		return Result{}, fmt.Errorf("unknown provider %q", req.Provider)
 	}
@@ -382,6 +384,8 @@ func Run(req Request) (Result, error) {
 // output into T. When req.JSONSchema is empty it is generated from T's json
 // tags; set it explicitly for types a schema can't be derived from (e.g.
 // discriminated unions behind interface fields).
+// A failed Codex run, or one whose output doesn't decode, returns its Result
+// beside the error, as Run does.
 func RunStructured[T any](req Request) (T, Result, error) {
 	var zero T
 
@@ -405,10 +409,10 @@ func RunStructured[T any](req Request) (T, Result, error) {
 			return zero, Result{}, err
 		}
 		v, result, err := codex.RunStructured[T](req.Dir, codexOpts(req))
-		if err != nil {
+		if result == nil {
 			return zero, Result{}, err
 		}
-		return v, codexResult(result), nil
+		return v, codexResult(result), err
 	default:
 		return zero, Result{}, fmt.Errorf("unknown provider %q", req.Provider)
 	}

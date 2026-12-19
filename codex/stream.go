@@ -15,6 +15,12 @@ type codexEvent struct {
 	ThreadID string          `json:"thread_id"`
 	Item     json.RawMessage `json:"item"`
 	Usage    *Usage          `json:"usage"`
+	// Message is an error event's message.
+	Message string `json:"message"`
+	// Error is turn.failed's error.
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
 }
 
 // codexItem is the payload of an item.* event. Only the fields we log or
@@ -29,22 +35,20 @@ type codexItem struct {
 // runStream drives cmd, parsing the JSONL event stream into a RunResult and
 // (when logEvents) logging each event as it arrives, led by the logger's prefix ("[codex]"
 // or "[codex] [name]"). The final agent_message item's text becomes
-// RunResult.FinalText.
+// RunResult.FinalText. The result is returned filled in as far as the run got
+// even when the run fails, together with the error: the thread id, usage, and
+// the failure Codex reported in the stream (see streamFailure).
 func runStream(cmd *exec.Cmd, logEvents bool, logger cliexec.Logger) (*RunResult, error) {
 	result := &RunResult{}
 
 	err := cliexec.Stream(cmd, func(line string) {
 		handleStreamLine(line, result, logEvents, logger)
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	return result, nil
+	return result, err
 }
 
 // handleStreamLine parses one JSONL line, records what the run returns
-// (thread id, usage, final message) into result, and, when logEvents, renders
+// (thread id, usage, final message, the failure Codex reports) into result, and, when logEvents, renders
 // the line and emits it through the run's handler. The result is recorded
 // before the handler sees anything, so the handler can't affect it. A
 // malformed line, or an item.completed whose item is malformed, is skipped
@@ -71,9 +75,18 @@ func handleStreamLine(line string, result *RunResult, logEvents bool, logger cli
 			result.Usage = *event.Usage
 		}
 	case "item.completed":
-		if item.Type == "agent_message" {
+		switch item.Type {
+		case "agent_message":
 			// The last agent message is the agent's final answer.
 			result.FinalText = item.Text
+		}
+	case "error":
+		if !isRetryNotice(event.Message) && strings.TrimSpace(event.Message) != "" {
+			result.streamError = event.Message
+		}
+	case "turn.failed":
+		if event.Error != nil && strings.TrimSpace(event.Error.Message) != "" {
+			result.turnFailed = event.Error.Message
 		}
 	}
 

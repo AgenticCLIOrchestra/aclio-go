@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.1] - 2026-12-19
+
+### Fixed
+- A failed Codex run returned a bare `exit status 1`. `codex.Run` (and `RunStructured`, and `aclio.Run`, `RunStructured`, `Send` and `SendStructured` on Codex) now returns `codex: exit status 1: <reason>`, the reason being the stream's `turn.failed` message, else its last `error` event's that isn't a `Reconnecting...` retry notice, else the last lines of the CLI's stderr (e.g. `Error: Not logged in. …`), Codex's own `<timestamp> ERROR codex_…` log lines used only when there is nothing else. A message that is an API error body is unwrapped to `<code> (<status>): <message>` (e.g. `invalid_json_schema (400): Invalid schema …`), and the reason is truncated to 1000 characters. The exit error stays wrapped, so `errors.As` finds the `*exec.ExitError` and `errors.Is(err, ErrInterrupted)` still holds. Stderr still goes to `RunOpts.Stderr` (or `os.Stderr`) as before, now through a writer that keeps its last lines
+- A failed Codex run kept nothing it had reported: `codex.Run` and `RunStructured` now return the `RunResult` with the error, filled in as far as the run got (thread id, and the usage and cost of the responses that ran, from the session file, with a `[usage]` line when there was a thread); it is nil only for an error before the CLI is spawned (an invalid model, say). `aclio.Run`, `RunStructured`, `Send` and `SendStructured` return the `Result` (`SessionID`, usage, `CostUSD`) beside the error, as `RunStructured` does on a parse error now too, and a Codex session takes up a failed turn's thread for its next turn, as a Claude session does
+- `TestStreamFailure`, `TestUnwrapAPIError`, `TestStderrTail`, `TestRunError`, `TestRunFailureKeepsReasonAndResult`, `TestRunFailureNotLoggedIn`, `TestRunStructuredFailureKeepsResult`, and root-package `TestRunStructuredCodexFailure` and `TestSendCodexFailure`, with fake `codex` CLIs that exit 1
+
 ## [0.20.0] - 2026-12-19
 
 ### Changed
@@ -220,6 +227,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.20.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.17.1...v0.18.0
