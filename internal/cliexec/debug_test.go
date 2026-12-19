@@ -3,16 +3,55 @@ package cliexec
 import (
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
-// TestDebugStampFormat — the stamp is millisecond-precise and round-trips
-// through its own layout, so lexicographic order is chronological order.
+// TestDebugStampFormat — the stamp starts with the millisecond-precise time,
+// which round-trips through its own layout so lexicographic order is
+// chronological order, followed by the pid and a six-digit counter.
 func TestDebugStampFormat(t *testing.T) {
 	stamp := DebugStamp()
-	if _, err := time.Parse("20060102-150405.000", stamp); err != nil {
-		t.Errorf("DebugStamp() = %q, not in layout 20060102-150405.000: %v", stamp, err)
+	const layout = "20060102-150405.000"
+	if len(stamp) <= len(layout) {
+		t.Fatalf("DebugStamp() = %q, too short", stamp)
+	}
+	if _, err := time.Parse(layout, stamp[:len(layout)]); err != nil {
+		t.Errorf("DebugStamp() = %q, does not start with layout %s: %v", stamp, layout, err)
+	}
+	rest := strings.Split(stamp[len(layout):], "-")
+	if len(rest) != 3 || rest[0] != "" || rest[1] != strconv.Itoa(os.Getpid()) || len(rest[2]) < 6 {
+		t.Errorf("DebugStamp() = %q, want {time}-%d-{6-digit seq}", stamp, os.Getpid())
+	}
+	if _, err := strconv.ParseUint(rest[len(rest)-1], 10, 64); err != nil {
+		t.Errorf("DebugStamp() = %q, seq not a number: %v", stamp, err)
+	}
+}
+
+// TestDebugStampUnique — stamps taken concurrently, many in the same
+// millisecond, never repeat, so same-name calls can't overwrite each other's
+// dumps.
+func TestDebugStampUnique(t *testing.T) {
+	const n = 1000
+	stamps := make([]string, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			stamps[i] = DebugStamp()
+		}()
+	}
+	wg.Wait()
+	seen := make(map[string]bool, n)
+	for _, s := range stamps {
+		if seen[s] {
+			t.Fatalf("DebugStamp() repeated %q", s)
+		}
+		seen[s] = true
 	}
 }
 

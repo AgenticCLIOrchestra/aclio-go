@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -89,8 +88,11 @@ type RunOpts struct {
 	// are parsed either way; this only controls log verbosity.
 	Stream bool `json:"stream"`
 	// TempDir, when set, receives per-call debug dumps (settings, prompt,
-	// output, error) as {stamp}-{name}-{kind}, stamped so calls never
-	// overwrite each other; the output-schema file lands there too. Empty
+	// output, error) as {stamp}-{name}-{kind}, the stamp unique per call
+	// (time, pid and counter; see cliexec.DebugStamp) so calls never
+	// overwrite each other, even with the same name in the same millisecond;
+	// the output-schema file lands there too, as
+	// {stamp}-{name}-{random}-schema.json, created exclusively. Empty
 	// uses an OS temp dir for the schema and disables dumps.
 	TempDir string `json:"-"`
 	// LogWriter receives this call's [codex] log lines. nil uses the
@@ -180,7 +182,7 @@ func Run(absDir string, opts RunOpts) (string, *RunResult, error) {
 
 	priceRun(absDir, opts, result)
 	logUsage(logger, opts.Name, result)
-	cliexec.DebugString(opts.TempDir, stamp+"-"+opts.Name+"-output.txt", result.FinalText)
+	cliexec.DebugString(opts.TempDir, stamp+"-"+cliexec.DebugName(opts.Name)+"-output.txt", result.FinalText)
 
 	return result.FinalText, result, nil
 }
@@ -239,7 +241,9 @@ func buildArgs(opts RunOpts, schemaPath string) ([]string, error) {
 
 // writeSchemaFile materialises opts.OutputSchema to a file for --output-schema
 // (Codex takes a path, not an inline schema), stamp-prefixed like the debug
-// dumps so repeated calls into the same TempDir don't overwrite each other.
+// dumps, as {stamp}-{name}-{random}-schema.json. The file is created
+// exclusively (os.CreateTemp), so no other call, in this process or another,
+// can overwrite it before codex reads it, even with the same stamp and name.
 // Returns an empty path and a no-op cleanup when no schema is set.
 func writeSchemaFile(opts RunOpts, stamp string) (path string, cleanup func(), err error) {
 	if opts.OutputSchema == "" {
@@ -256,8 +260,20 @@ func writeSchemaFile(opts RunOpts, stamp string) (path string, cleanup func(), e
 	} else if err := os.MkdirAll(dir, 0755); err != nil {
 		return "", func() {}, fmt.Errorf("creating schema dir: %w", err)
 	}
-	path = filepath.Join(dir, stamp+"-"+cliexec.DebugName(opts.Name)+"-schema.json")
-	if err := os.WriteFile(path, []byte(opts.OutputSchema), 0644); err != nil {
+	f, err := os.CreateTemp(dir, stamp+"-"+cliexec.DebugName(opts.Name)+"-*-schema.json")
+	if err != nil {
+		if ephemeral {
+			_ = os.RemoveAll(dir)
+		}
+		return "", func() {}, fmt.Errorf("writing output schema: %w", err)
+	}
+	path = f.Name()
+	_, err = f.WriteString(opts.OutputSchema)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(path)
 		if ephemeral {
 			_ = os.RemoveAll(dir)
 		}
