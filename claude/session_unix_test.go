@@ -21,8 +21,7 @@ import (
 // gets an error_max_turns result costing 0.01 like any turn; one containing
 // "ask" makes it send its own control_request first and wait for the reply;
 // one containing "bigint" gets a result whose structured_output n is 2^53+1.
-// Its argv is
-// written to args.txt in the returned dir.
+// Its argv is written to args.txt in the returned dir.
 func fakeSessionCLI(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
