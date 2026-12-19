@@ -128,6 +128,14 @@ type RunOpts struct {
 // If SIGINT/SIGTERM arrives while the CLI runs, Run reaps the detached child
 // and returns an error wrapping ErrInterrupted rather than exiting the process;
 // branch on it with errors.Is(err, claude.ErrInterrupted).
+//
+// When the CLI fails (exits non-zero) after reporting its result, as it does
+// for error_max_turns or an API error, Run returns that result blob beside
+// the error in both output modes, so the session id to resume, the cost and
+// the usage aren't lost, and the [cache] line is logged. The error then reads
+// "claude: <err>: <reason>", the reason being the result's subtype and its
+// errors or result text; err stays wrapped, so errors.As finds the
+// *exec.ExitError and errors.Is ErrInterrupted.
 func Run(absDir string, opts RunOpts) (string, error) {
 	stamp := cliexec.DebugStamp()
 
@@ -166,13 +174,33 @@ func Run(absDir string, opts RunOpts) (string, error) {
 		out, err = cliexec.Capture(cmd)
 	}
 
-	logCacheMetrics(logger, opts.Name, out, resumeTotals(opts), err)
+	logCacheMetrics(logger, opts.Name, out, resumeTotals(opts))
+	err = runError(err, out)
 	if out != "" {
 		debugOut(opts.TempDir, stamp, opts.Name, out)
 	}
 	debugError(opts.TempDir, stamp, opts.Name, err)
 
 	return out, err
+}
+
+// runError adds the reason a failed run's result gave (see failureReason) to
+// its error, truncated to cliexec.MaxText, as "claude: <err>: <reason>",
+// keeping err wrapped. Without an error, or a failed result in out, err is
+// returned as it is.
+func runError(err error, out string) error {
+	if err == nil || out == "" {
+		return err
+	}
+	parsed, perr := ParseResult(out)
+	if perr != nil {
+		return err
+	}
+	reason := failureReason(parsed)
+	if reason == "" {
+		return err
+	}
+	return fmt.Errorf("claude: %w: %s", err, cliexec.Truncate(reason, cliexec.MaxText))
 }
 
 // buildArgs assembles the CLI arguments from opts, validating the model and
@@ -256,8 +284,9 @@ func logStart(opts RunOpts, logger cliexec.Logger) {
 // stream mode), so we just try to parse and silently bail on anything
 // unexpected.
 // The figures are the run's own when prior (RunOpts.ResumeTotals) is given.
-func logCacheMetrics(logger cliexec.Logger, name, output string, prior *Totals, runErr error) {
-	if runErr != nil || output == "" {
+// A failed run is logged too when it reported its result: its spend is real.
+func logCacheMetrics(logger cliexec.Logger, name, output string, prior *Totals) {
+	if output == "" {
 		return
 	}
 	op := name

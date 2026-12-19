@@ -57,6 +57,8 @@ next, err := aclio.Run(aclio.Request{Provider: aclio.Claude, Dir: "/abs/workdir"
 // next.CostUSD is this run's own, so it adds up across resumes
 ```
 
+A failed run or session turn returns its `Result` beside the error, on both providers, filled in as far as the run got: `SessionID` (to resume), the usage and `CostUSD` of what ran. A failed Claude session turn's cost is its own, as any turn's, so turn costs still add up to `SessionTotals`. The `Result` is empty only when the CLI reported none (it was killed, or never started).
+
 Structured output — the schema is generated from your result type and decoded back for you, regardless of provider:
 
 ```go
@@ -118,6 +120,8 @@ result, err := claude.ParseResult(out)
 // result.SessionID, result.Result, result.TotalCostUSD, result.Usage, ...
 ```
 
+When the CLI fails after reporting its result (exit 1 with an `is_error` result such as `error_max_turns`), `Run` returns that result blob beside the error, streamed or not, and logs its `[cache]` line; the error reads `claude: exit status 1: <reason>`, the reason being the result's subtype and its `errors` or `result` text (`error_max_turns`, `success: API Error: …`), with the `*exec.ExitError` still wrapped for `errors.As`. `RunStructured` returns the parsed `RunResult` with the error too.
+
 `TotalCostUSD` and `Usage` are the CLI's figures as it reports them, which for a resumed (or forked) session are the session's running totals (since Claude Code 2.1.277). Set `RunOpts.ResumeTotals` to the previous result's `SessionTotals` and the `[cache]` line shows the run's own figures, with the session's next to them; `RunStructured` then reports them as `result.OwnTotals` (and `result.TurnCostUSD`), with `result.SessionTotals` for the next resume. After `Run` and `ParseResult`, `claude.SplitTotals(result, opts.ResumeTotals)` works them out.
 
 Structured output with the schema generated from your struct's `json` tags:
@@ -144,7 +148,7 @@ triage, result, err := claude.SendStructured[Triage](s, "Now triage it.") // sch
 // result.TurnCostUSD (result.OwnTotals) is this turn's own; result.TotalCostUSD is the session's running total
 ```
 
-`opts` configures the whole session as it would one `Run` (model, `JsonSchema` for every turn, tools, system prompt file, `MaxTurns` per turn, `ResumeSessionID` / `ForkSession`, `ResumeTotals` to seed the session's totals, `Env`, `MCPServers` and `StrictMCPConfig`, and the log writer, stderr, event handler factory and `TempDir` used by each turn); `Prompt` must be empty and `Stream` is implied. Each turn is logged and dumped like one `Run`: a `[start]` line, the stream events, a `[cache]` line with the turn's own figures (and the session's totals, from the second turn or when resuming with `ResumeTotals`), and debug files under its own stamp. One turn runs at a time: a concurrent `Send` returns `claude.ErrSessionBusy`. A turn the CLI reports as failed is an error, with the CLI's detail from `RunResult.Errors`, and `SendResult` and `SendStructured` return its parsed result beside the error; `SendStructured` on a turn without `structured_output` returns `claude.ErrNoStructuredOutput`; `RunResult.TerminalReason` says how a turn ended.
+`opts` configures the whole session as it would one `Run` (model, `JsonSchema` for every turn, tools, system prompt file, `MaxTurns` per turn, `ResumeSessionID` / `ForkSession`, `ResumeTotals` to seed the session's totals, `Env`, `MCPServers` and `StrictMCPConfig`, and the log writer, stderr, event handler factory and `TempDir` used by each turn); `Prompt` must be empty and `Stream` is implied. Each turn is logged and dumped like one `Run`: a `[start]` line, the stream events, a `[cache]` line with the turn's own figures (and the session's totals, from the second turn or when resuming with `ResumeTotals`), and debug files under its own stamp. One turn runs at a time: a concurrent `Send` returns `claude.ErrSessionBusy`. A turn the CLI reports as failed is an error, with the CLI's detail from `RunResult.Errors`, and `SendResult` and `SendStructured` return its parsed result beside the error; `SendStructured` on a turn without `structured_output` returns `claude.ErrNoStructuredOutput`; `RunResult.TerminalReason` says how a turn ended. A failed or interrupted turn logs its `[cache]` line.
 
 `claude.Interrupt(s)` asks the CLI to stop the turn in flight (safe from another goroutine); the interrupted `Send` returns an error wrapping `ErrInterrupted` and the session stays usable. `claude.SessionID(s)` is the conversation's id, for `ResumeSessionID`. Once the process is gone (it exited, was killed, or `Close` ran), `Send` returns an error wrapping `claude.ErrSessionEnded`; to carry on, `Start` a new session resuming `SessionID(s)`. `Close` closes the CLI's stdin so it finishes a turn in flight and exits, escalating to SIGINT and then SIGKILL if it takes too long.
 

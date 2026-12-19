@@ -33,7 +33,9 @@ func ParseStructured[T any](cliOutput string) (T, *RunResult, error) {
 // from the type (e.g. discriminated unions behind interface fields). Returns
 // the decoded structured output alongside the full result blob (session ID,
 // usage, cost), whose OwnTotals are the run's own when opts.ResumeTotals
-// is given. A result without structured_output is an error wrapping
+// is given. A failed run that reported its result returns it beside the
+// error (see Run), its totals worked out the same way. A result without
+// structured_output is an error wrapping
 // ErrNoStructuredOutput, returned beside the result.
 func RunStructured[T any](absDir string, opts RunOpts) (T, *RunResult, error) {
 	if opts.JsonSchema == "" {
@@ -48,7 +50,14 @@ func RunStructured[T any](absDir string, opts RunOpts) (T, *RunResult, error) {
 	out, err := Run(absDir, opts)
 	if err != nil {
 		var zero T
-		return zero, nil, err
+		if out == "" {
+			return zero, nil, err
+		}
+		parsed, perr := ParseResult(out)
+		if perr != nil {
+			return zero, nil, err
+		}
+		return zero, withTotals(parsed, resumeTotals(opts)), err
 	}
 
 	v, parsed, err := ParseStructured[T](out)

@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.1] - 2026-12-19
+
+### Fixed
+- A failed Claude run kept nothing it had reported. A streamed `claude.Run` whose CLI exited non-zero after its result line (an `error_max_turns` result and exit 1, say) returned `""`; it now returns that line beside the error, as the non-streamed run already did, and logs its `[cache]` line in both modes. When the result is an error, the error reads `claude: exit status 1: <reason>`, the reason being the result's subtype and its `errors` or `result` text (`error_max_turns`, `success: API Error: …`), rather than a bare `exit status 1`; the exit error stays wrapped, so `errors.As` finds the `*exec.ExitError` and `errors.Is(err, ErrInterrupted)` still holds. `claude.RunStructured` returns the parsed `RunResult` (session id, usage, cost, its totals split by `ResumeTotals`) with the error
+- A failed or interrupted Claude session turn dropped its result: `claude.Send` now returns the turn's result line and `claude.SendStructured` its `RunResult` beside the error, and the turn logs its `[cache]` line when it was interrupted too
+- `aclio.Run`, `RunStructured`, `Send` and `SendStructured` on Claude return the `Result` (`SessionID`, usage, `CostUSD`) beside the error whenever the CLI reported a result, as on Codex, so a failed turn's cost is its own `CostUSD`, and turn costs add up to `SessionTotals` again, as documented. `RunStructured` and `SendStructured` return it on a decode error too. The `Result` is still empty when the CLI reported none (it was killed, or never started)
+- Tests: `TestRunStreamKeepsResultOnFailure`, `TestRunFailureKeepsResult`, `TestRunFailureResultText`, `TestRunFailureWithoutResult`, `TestRunStructuredFailureKeepsResult`, `TestSessionFailedTurnKeepsResult`, `TestSessionInterruptKeepsResult`, and root-package `TestRunClaudeFailure`, `TestRunStructuredClaudeFailure` and `TestSendClaudeFailure`, with fake `claude` CLIs printing an `is_error` result and exiting 1
+
 ## [0.24.0] - 2026-12-19
 
 ### Added
@@ -305,6 +313,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.24.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.23.1...v0.24.0
 [0.23.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.23.0...v0.23.1
 [0.23.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.22.1...v0.23.0
