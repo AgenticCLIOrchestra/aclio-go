@@ -301,17 +301,23 @@ func TestUnionOfAnyDoesNotHideConflict(t *testing.T) {
 	}
 
 	type anyD struct {
-		D struct{ X any } `json:"d"`
+		D struct {
+			X any `json:"x"`
+		} `json:"d"`
 	}
 	type intD struct {
-		D struct{ X int } `json:"d"`
+		D struct {
+			X int `json:"x"`
+		} `json:"d"`
 	}
 	type strD struct {
-		D struct{ X string } `json:"d"`
+		D struct {
+			X string `json:"x"`
+		} `json:"d"`
 	}
 	for _, o := range [][]any{{anyD{}, intD{}, strD{}}, {intD{}, strD{}, anyD{}}} {
 		_, err := UnionOf(o...)
-		if err == nil || !strings.Contains(err.Error(), `field "d.X"`) && !strings.Contains(err.Error(), `field "d.x"`) {
+		if err == nil || !strings.Contains(err.Error(), `field "d.x"`) {
 			t.Errorf("nested: error = %v, want conflict on d.x", err)
 		}
 	}

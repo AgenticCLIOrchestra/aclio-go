@@ -22,7 +22,8 @@ import (
 // variants' properties and requires only what all of them require; a keyword
 // such as format is kept only when all variants agree on it; descriptions
 // are concatenated. A field that is "anything" ({}: an interface,
-// json.RawMessage, a custom MarshalJSON) in one variant stays anything.
+// json.RawMessage, a custom MarshalJSON) in one variant stays anything,
+// though the other variants must still agree on type.
 func UnionOf(values ...any) (map[string]any, error) {
 	if len(values) == 0 {
 		return nil, fmt.Errorf("jsonschema: UnionOf needs at least one value")
