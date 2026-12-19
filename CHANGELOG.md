@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - An interrupted run's error (`ErrInterrupted`, from Claude and Codex runs and sessions) flattened the child's wait error to text, so `errors.As` didn't find the `*exec.ExitError` its doc, the README and the 0.20.1 entry promise. It now wraps both: `errors.Is(err, ErrInterrupted)` and `errors.As(err, &exitErr)` hold. The message is unchanged
-- Truncated log lines and Codex failure reasons were up to 3 characters over their limit: the ellipsis came after the limit's worth of text. The ellipsis now counts, so a `[text]`, `[thinking]`, `[tool] [denied]` or Codex `[error]` line keeps at most 1000 characters, a tool call's input at most 2000, a Codex error's reason and a failed Claude run's reason at most 1000, and the result text in a Claude `ErrNoStructuredOutput` error at most 1000, as documented
+- Truncated log lines and Codex failure reasons were up to 3 characters over their limit: the ellipsis came after the limit's worth of text. The ellipsis now counts, so a Claude or Codex `[text]`, `[thinking]`/`[reasoning]`, `[tool] [denied]` or Codex `[error]` line keeps at most 1000 characters, a tool call's input or Codex `[command]` at most 2000, a Codex error's reason and a failed Claude run's reason at most 1000, and the result text in a Claude `ErrNoStructuredOutput` error at most 1000, as documented
 - Tests: the Codex output dump's name for odd and empty names (a regression test; the code already named it right), `errors.As` and `errors.Is` through an interrupt, and truncation's length never above its limit
 
 ## [0.24.4] - 2026-12-19
