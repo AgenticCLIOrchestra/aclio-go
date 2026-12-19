@@ -73,6 +73,8 @@ triage, res, err := aclio.RunStructured[Triage](aclio.Request{
 })
 ```
 
+`RunStructured` and `SendStructured` generate the schema (when `Request.JSONSchema` is empty) in the provider's dialect, `aclio.SchemaDialect(req.Provider)`: Claude's for Claude, OpenAI's strict one for Codex, whose `--output-schema` is OpenAI's strict structured outputs (see [jsonschema](#jsonschema)). On Codex an optional field is nullable rather than left out of `required`, so Codex writes `null` for one it leaves empty, which decodes as the zero value (a nil pointer, `""`, ...), the same as a field Claude omits: you can't tell `null` from omitted, on either provider. An explicit `JSONSchema` is sent exactly as given, never rewritten; for Codex it must follow the strict rules (`jsonschema.CheckStrict` checks them). A session's schema is fixed by its first `SendStructured`, in the session's provider dialect.
+
 The `Request` common fields (`Prompt`, `Model`, `ResumeID` and `ResumeTotals`, `Name`, `Stream`, `JSONSchema`) map to each provider's equivalent. Provider-only knobs ride along without leaving this layer via `Request.ClaudeOpts` / `Request.CodexOpts` (only their *non-shared* fields are consulted — e.g. Claude `AllowedTools` / `DisallowedTools`, Codex `Sandbox`). `aclio.SetLogWriter(w)` redirects logging for every provider at once; `Request.LogWriter` (or `RunOpts.LogWriter` in the provider packages) sends one call's lines to its own writer instead, so concurrent calls don't have to share a sink. `SetLogWriter` is safe to call while runs are in flight. The CLI's own stderr (its warnings and errors) goes to `os.Stderr` unless `Request.Stderr` (or `RunOpts.Stderr`) sends it elsewhere. `Request.Env` (or `RunOpts.Env`) adds `KEY=VALUE` entries to one call's CLI environment, over the host's, so concurrent calls can each carry their own API key without touching the process environment; it is never written to the debug dumps. To change what gets logged rather than where, use an event handler; see [stream](#stream). `Request.MCPServers` and `Request.StrictMCPConfig` give a run (or each process of a Claude session, each turn of a Codex one) MCP servers of your own; see [MCP servers](#mcp-servers) for Claude and [MCP servers on Codex](#mcp-servers-on-codex). On Codex every tool of every server is enabled and approved; a stdio or `http` server maps as is, an `sse` one is an error (Codex has no SSE transport), and since Codex expands no `${VAR}`, an `Env` entry `KEY: "${KEY}"` becomes `EnvVars` `KEY`, a header `"${VAR}"` `EnvHTTPHeaders`, an `Authorization` header `"Bearer ${VAR}"` `BearerTokenEnvVar`, and any other `${` is an error. A stdio server gets `Request.Env` on both providers: on Codex each of its keys the server's `Env` doesn't set is added to the server's `EnvVars`, so Codex copies the value from its own environment and only the name goes on the command line. Beyond that, a Codex stdio server starts with a cleared environment: only Codex's default variables (`HOME`, `PATH`, `USER`, ...) plus its `Env`, so a host variable the server needs, which Claude would pass on, must be listed as `KEY: "${KEY}"`. Strict (`StrictMCPConfig`, nil meaning strict whenever there are servers) is `--ignore-user-config` on Codex, which skips the user's whole `config.toml`, not only its servers. `Request.CodexOpts.MCPServers`, when set, replaces the shared servers (to narrow tools with `EnabledTools` or set timeouts), and `CodexOpts.IgnoreUserConfig` turns the flag on as well.
 
 ### Sessions
@@ -206,6 +208,8 @@ triage, result, err := codex.RunStructured[Triage]("/abs/workdir", codex.RunOpts
 })
 ```
 
+Codex sends the schema to OpenAI as a *strict* structured output, which needs every property of every object in `required`, `additionalProperties: false` on every object and an object at the root. So, with `RunOpts.OutputSchema` empty, `codex.RunStructured` generates it from `Triage` in `jsonschema.DialectOpenAIStrict`: an optional field (`omitempty`, or a pointer) is nullable, Codex writes `null` for it, and that decodes as the zero value. A type strict mode can't express (a map, an interface, `json.RawMessage`) is an error naming the field before the CLI starts. An `OutputSchema` you set is written exactly as given; `jsonschema.CheckStrict(schema)` reports the first strict violation in it, with its JSON path, without changing it.
+
 Resume a session by passing a prior `result.ThreadID` as `RunOpts.ResumeSessionID`. With `RunOpts.Sandbox` set, a resume passes it as `-c sandbox_mode="<mode>"`, since `codex exec resume` has no `--sandbox` flag.
 
 When `codex exec` fails, the error carries the reason Codex gave, as `codex: exit status 1: <reason>`: the stream's `turn.failed` message, else its last `error` event's that isn't a `Reconnecting...` retry notice, else the last lines of the CLI's stderr (`Error: Not logged in. …`); an API error body is shown as `<code> (<status>): <message>`. The `*exec.ExitError` stays wrapped for `errors.As`. The `RunResult` comes back beside the error, filled in as far as the run got (`ThreadID`, and the usage and cost of what ran), and so does `aclio.Result` (`SessionID`, usage, `CostUSD`) for a Codex run or session turn.
@@ -271,20 +275,35 @@ Substituted values are never re-scanned, so a param whose value contains `{other
 ## jsonschema
 
 ```go
-schema, err := jsonschema.FromType(Triage{})       // map[string]any
-data, err  := jsonschema.FromTypeJSON(Triage{})    // []byte, ready for --json-schema / --output-schema
+schema, err := jsonschema.FromType(Triage{})       // map[string]any, Claude dialect
+data, err  := jsonschema.FromTypeJSON(Triage{})    // []byte, ready for --json-schema
+
+data, err  := jsonschema.FromTypeJSONFor(jsonschema.DialectOpenAIStrict, Triage{}) // for --output-schema
+data, err  := jsonschema.FromTypeJSONFor(aclio.SchemaDialect(provider), Triage{})  // whichever the provider takes
 ```
 
 Follows `encoding/json` semantics: tag names, `-` skips, `,string` becomes a string, anonymous embedded structs are flattened, unexported fields ignored. Extras:
 
-- fields **without** `omitempty` land in `required`
+- fields **without** `omitempty` land in `required` (in the Claude dialect; see [Dialects](#dialects) for strict)
 - every object gets `additionalProperties: false`
 - a `description:"..."` struct tag becomes the property description
 - an `enum:"a,b,c"` struct tag constrains the property to those values
-- `time.Time` → `{"type": "string", "format": "date-time"}`, `[]byte` → base64 string, `any`/`json.RawMessage` → unconstrained
+- `time.Time` → `{"type": "string", "format": "date-time"}`, `[]byte` → base64 string, `any`/`json.RawMessage` → unconstrained (in the Claude dialect; an error in the strict one, see [Dialects](#dialects))
 - recursive types return an error instead of looping
 
-The output deliberately matches the schema dialect the CLIs' structured outputs accept (closed objects, no recursion), so `FromTypeJSON` output feeds straight into `--json-schema` / `--output-schema` (or an API `output_config.format`).
+### Dialects
+
+The schema is generated in a `jsonschema.Dialect`, chosen at generation time. `FromType`, `FromTypeJSON`, `FromReflectType` and `UnionOf` generate `DialectClaude`, the dialect Claude's structured outputs accept (closed objects, no recursion, optional fields left out of `required`), so their output feeds straight into `--json-schema` (or an API `output_config.format`). `FromTypeFor`, `FromTypeJSONFor`, `FromReflectTypeFor` and `UnionOfFor` take the dialect as their first argument.
+
+`DialectOpenAIStrict` is what OpenAI's strict structured outputs, and so Codex's `--output-schema`, require:
+
+- every property of every object is in `required`, and every object has `additionalProperties: false`;
+- an optional field (`omitempty`, or a pointer) is nullable instead: a scalar gets `"type": ["string", "null"]` (and so on), an object or array `"anyOf": [<schema>, {"type": "null"}]` with the description beside the `anyOf`, and an `enum` gains `null`;
+- the root must be an object.
+
+What strict mode can't express is an error naming the Go field and type: a map (every key must be named, so use a struct), an "anything" schema (interface fields, `json.RawMessage`, types with a custom `MarshalJSON`), a non-object root, and, as in every dialect, recursive types and non-string map keys. The model writes `null` for an optional field, which `encoding/json` decodes as the zero value, the same as an omitted field: a decoded value can't tell the two apart.
+
+`jsonschema.CheckStrict(schema)` checks a schema you wrote against the strict rules (object root, `required` and `additionalProperties: false` on every object, no `{}`, no `allOf`/`not`/`if`/`dependent*`) and reports the first violation with its JSON path, e.g. `Codex (OpenAI strict) needs every property in required at $.properties.data (missing: answer)`. It never changes the schema, and doesn't check OpenAI's size and nesting limits.
 
 ### Union schemas for discriminated payloads
 
@@ -294,6 +313,13 @@ For `{type, data}` envelopes where which of `data`'s fields are valid depends on
 data, err := jsonschema.UnionOf(MouseAction{}, KeyboardAction{}, WaitAction{})
 // one object schema holding the union of all fields; same-name fields must
 // agree on type, enums are unioned, descriptions concatenated
+```
+
+In `DialectOpenAIStrict`, where that flat merge would make the model write every field of every variant, `UnionOfFor` returns an `anyOf` of one closed object per struct instead, each requiring only its own fields. OpenAI refuses an `anyOf` at the root, so nest it in a property (the `data` of the envelope):
+
+```go
+data, err := jsonschema.UnionOfFor(jsonschema.DialectOpenAIStrict, MouseAction{}, KeyboardAction{}, WaitAction{})
+// {"anyOf": [<MouseAction>, <KeyboardAction>, <WaitAction>]}
 ```
 
 ### Validation

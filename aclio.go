@@ -52,6 +52,19 @@ const (
 	Codex  = stream.ProviderCodex
 )
 
+// SchemaDialect is the jsonschema.Dialect p's structured outputs take:
+// jsonschema.DialectClaude for Claude, jsonschema.DialectOpenAIStrict for
+// Codex (whose --output-schema is OpenAI's strict structured outputs). It is
+// the dialect RunStructured and SendStructured generate in, for callers that
+// build their own schema (jsonschema.FromTypeJSONFor, UnionOfFor). An unknown
+// provider gets DialectClaude.
+func SchemaDialect(p Provider) jsonschema.Dialect {
+	if p == Codex {
+		return jsonschema.DialectOpenAIStrict
+	}
+	return jsonschema.DialectClaude
+}
+
 // SetLogWriter sets the process-wide log sink (default os.Stderr) used by
 // every call that doesn't set its own Request.LogWriter, including direct
 // calls into the claude and codex packages. Pass io.Discard to silence the
@@ -94,7 +107,9 @@ type Request struct {
 	// name). Empty leaves each provider on its default.
 	Model string
 	// JSONSchema constrains structured output. Usually left empty and filled
-	// by RunStructured from the result type.
+	// by RunStructured from the result type, in the provider's dialect (see
+	// SchemaDialect). When set it is sent as given, never rewritten: for Codex
+	// it must follow OpenAI's strict rules (jsonschema.CheckStrict).
 	JSONSchema string
 	// ResumeID continues a prior session (Claude session id / Codex thread id).
 	ResumeID string
@@ -382,15 +397,18 @@ func Run(req Request) (Result, error) {
 
 // RunStructured routes the request and decodes the provider's structured
 // output into T. When req.JSONSchema is empty it is generated from T's json
-// tags; set it explicitly for types a schema can't be derived from (e.g.
-// discriminated unions behind interface fields).
+// tags in the provider's dialect (SchemaDialect): Claude's, or OpenAI's strict
+// one for Codex, where an optional field is nullable and Codex writes null for
+// it, which decodes as the zero value, as an omitted field does. Set it
+// explicitly for types a schema can't be derived from (e.g. discriminated
+// unions behind interface fields); an explicit schema is sent as given.
 // A failed Codex run, or one whose output doesn't decode, returns its Result
 // beside the error, as Run does.
 func RunStructured[T any](req Request) (T, Result, error) {
 	var zero T
 
 	if req.JSONSchema == "" {
-		schema, err := jsonschema.FromTypeJSON(zero)
+		schema, err := jsonschema.FromTypeJSONFor(SchemaDialect(req.Provider), zero)
 		if err != nil {
 			return zero, Result{}, fmt.Errorf("generating schema for %T: %w", zero, err)
 		}

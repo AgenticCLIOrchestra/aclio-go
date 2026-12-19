@@ -79,13 +79,14 @@ func Send(s *Session, prompt string) (Result, error) {
 
 // SendStructured runs one turn like Send and decodes its structured output
 // into T. When neither the session's JSONSchema nor an earlier turn has fixed
-// the schema, it is generated from T.
+// the schema, it is generated from T in the session provider's dialect
+// (SchemaDialect), then fixed for the session.
 func SendStructured[T any](s *Session, prompt string) (T, Result, error) {
 	var zero T
 
 	s.mu.Lock()
 	if s.req.JSONSchema == "" {
-		schema, err := jsonschema.FromTypeJSON(zero)
+		schema, err := jsonschema.FromTypeJSONFor(SchemaDialect(s.req.Provider), zero)
 		if err != nil {
 			s.mu.Unlock()
 			return zero, Result{}, fmt.Errorf("generating schema for %T: %w", zero, err)
