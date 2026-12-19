@@ -12,6 +12,10 @@ import (
 // schema (both raw JSON bytes). A nil return means the document is valid; a
 // non-nil error describes either a broken schema or the first validation
 // failure.
+//
+// The `format` keyword is an annotation, as draft 2020-12 has it and as the
+// claude CLI's --json-schema treats it: it isn't asserted, so a string that
+// isn't a date-time passes a time.Time field's "format": "date-time".
 func Validate(schema, doc []byte) error {
 	compiled, err := compile(schema)
 	if err != nil {
@@ -27,6 +31,12 @@ func Validate(schema, doc []byte) error {
 // ValidateValue checks that v (any Go value — struct, map, slice, ...)
 // conforms to schema after being marshalled to JSON. Useful for asserting a
 // value you're about to send matches the schema you advertised.
+//
+// A generated schema describes what a model should write, which never
+// includes null in DialectClaude, nor for a field without omitempty or
+// omitzero in DialectOpenAIStrict unless it is a pointer. encoding/json
+// writes a nil pointer, slice or map as null, so v must have such fields set
+// (or tagged omitempty) for ValidateValue to pass.
 func ValidateValue(schema []byte, v any) error {
 	doc, err := json.Marshal(v)
 	if err != nil {
