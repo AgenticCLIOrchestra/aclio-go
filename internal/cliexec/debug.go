@@ -3,19 +3,29 @@ package cliexec
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
-// DebugStamp returns the shared filename prefix for one call's debug dumps,
-// millisecond-precise so lexicographic order is chronological order. Taken
-// once at the start of a call and reused for all of its files, it groups one
-// call's dumps together in a plain ls and keeps repeated calls with the same
-// name from overwriting each other.
+// debugSeq numbers this process's stamps, so two stamps taken in the same
+// millisecond still differ.
+var debugSeq atomic.Uint64
+
+// DebugStamp returns the shared filename prefix for one call's debug dumps:
+// the millisecond-precise time, then the process id and a process-wide
+// counter, as {yyyymmdd-hhmmss.mmm}-{pid}-{seq}, seq zero-padded to six
+// digits. The time comes first, so lexicographic order is chronological order
+// across milliseconds; the pid and counter make every stamp unique, even for
+// calls started in the same millisecond, concurrently or by other processes
+// on the host. Taken once at the start of a call and reused for all of its
+// files, it groups one call's dumps together in a plain ls and keeps calls
+// with the same name from overwriting each other.
 func DebugStamp() string {
-	return time.Now().Format("20060102-150405.000")
+	return fmt.Sprintf("%s-%d-%06d", time.Now().Format("20060102-150405.000"), os.Getpid(), debugSeq.Add(1))
 }
 
 // DebugName normalises a call name for use in dump filenames: lowercased,

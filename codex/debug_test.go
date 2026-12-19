@@ -5,30 +5,82 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/agenticcliorchestra/aclio-go/internal/cliexec"
 )
 
 // TestWriteSchemaFileStampPrefixed — the schema file shares the call's stamp
-// prefix, so repeated calls into the same TempDir don't overwrite each other,
-// and the dir is created if missing.
+// prefix and normalised name, and the dir is created if missing.
 func TestWriteSchemaFileStampPrefixed(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "dbg")
-	opts := RunOpts{Name: "op", OutputSchema: `{"type":"object"}`, TempDir: dir}
+	opts := RunOpts{Name: "My Op", OutputSchema: `{"type":"object"}`, TempDir: dir}
 
-	path, cleanup, err := writeSchemaFile(opts, "20260727-120000.000")
+	path, cleanup, err := writeSchemaFile(opts, "20260727-120000.000-1-000001")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cleanup()
 
-	want := filepath.Join(dir, "20260727-120000.000-op-schema.json")
-	if path != want {
-		t.Errorf("schema path = %q, want %q", path, want)
+	if filepath.Dir(path) != dir {
+		t.Errorf("schema path = %q, want it in %q", path, dir)
 	}
-	if _, err := os.Stat(path); err != nil {
-		t.Errorf("schema file not written: %v", err)
+	base := filepath.Base(path)
+	if !strings.HasPrefix(base, "20260727-120000.000-1-000001-my-op-") || !strings.HasSuffix(base, "-schema.json") {
+		t.Errorf("schema file = %q, want 20260727-120000.000-1-000001-my-op-*-schema.json", base)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("schema file not written: %v", err)
+	}
+	if string(data) != opts.OutputSchema {
+		t.Errorf("schema file = %q, want %q", data, opts.OutputSchema)
+	}
+}
+
+// TestWriteSchemaFileSameStampDistinct — two calls with the same stamp and
+// name into the same TempDir get their own files, so neither overwrites the
+// other's schema before codex reads it.
+func TestWriteSchemaFileSameStampDistinct(t *testing.T) {
+	dir := t.TempDir()
+	a := RunOpts{Name: "op", OutputSchema: `{"title":"a"}`, TempDir: dir}
+	b := RunOpts{Name: "op", OutputSchema: `{"title":"b"}`, TempDir: dir}
+
+	pathA, cleanupA, err := writeSchemaFile(a, "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanupA()
+	pathB, cleanupB, err := writeSchemaFile(b, "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanupB()
+
+	if pathA == pathB {
+		t.Fatalf("both calls got schema path %q", pathA)
+	}
+	for path, want := range map[string]string{pathA: a.OutputSchema, pathB: b.OutputSchema} {
+		if data, err := os.ReadFile(path); err != nil || string(data) != want {
+			t.Errorf("%s = %q (%v), want %q", path, data, err, want)
+		}
+	}
+}
+
+// TestWriteSchemaFileEphemeralCleanup — without a TempDir the schema goes to
+// its own OS temp dir, removed by cleanup.
+func TestWriteSchemaFileEphemeralCleanup(t *testing.T) {
+	path, cleanup, err := writeSchemaFile(RunOpts{OutputSchema: `{"type":"object"}`}, "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != `{"type":"object"}` {
+		t.Fatalf("schema file = %q (%v)", data, err)
+	}
+	cleanup()
+	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Errorf("schema temp dir survives cleanup: %v", err)
 	}
 }
 

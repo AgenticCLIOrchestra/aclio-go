@@ -77,8 +77,10 @@ type RunOpts struct {
 	// turn's cost is its own.
 	ResumeTotals *Totals `json:"-"`
 	// TempDir, when set, receives per-call debug dumps (settings, prompt,
-	// output, error) as {stamp}-{name}-{kind}, stamped so calls never
-	// overwrite each other. Empty disables the dumps.
+	// output, error) as {stamp}-{name}-{kind}, the stamp unique per call
+	// (time, pid and counter; see cliexec.DebugStamp) so calls never
+	// overwrite each other, even with the same name in the same millisecond.
+	// Empty disables the dumps.
 	TempDir string `json:"-"`
 	// LogWriter receives this call's [claude] log lines. nil uses the
 	// process-wide sink (see aclio.SetLogWriter), so concurrent calls can log

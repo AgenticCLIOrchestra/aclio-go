@@ -4,12 +4,16 @@ package codex
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -297,4 +301,105 @@ func lookPath(t *testing.T, name string) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// fakeCodexEchoSchema puts a fake `codex` on PATH whose final message is the
+// base64 of the file it was given as --output-schema, read when it starts, as
+// the real CLI reads it.
+func fakeCodexEchoSchema(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	script := `#!/bin/sh
+cat >/dev/null
+schema=
+while [ $# -gt 0 ]; do [ "$1" = --output-schema ] && schema="$2"; shift; done
+enc=$(base64 < "$schema" | tr -d '\n')
+echo '{"type":"thread.started","thread_id":"` + fixtureThread + `"}'
+echo '{"type":"turn.started"}'
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"'"$enc"'"}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}'
+`
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// Concurrent runs with the same Name into the same TempDir each hand codex
+// their own schema, and each leaves its own dumps: none overwrites another's.
+func TestRunConcurrentSameNameSchemas(t *testing.T) {
+	fakeCodexEchoSchema(t)
+	tempDir := t.TempDir()
+	home := t.TempDir()
+	const n = 20
+
+	type outcome struct {
+		text string
+		err  error
+	}
+	got := make([]outcome, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			text, _, err := Run(t.TempDir(), RunOpts{
+				Prompt:       fmt.Sprintf("prompt-%d", i),
+				Name:         "worker",
+				OutputSchema: fmt.Sprintf(`{"type":"object","title":"schema-%d"}`, i),
+				Ephemeral:    true,
+				TempDir:      tempDir,
+				Env:          []string{"CODEX_HOME=" + home},
+				LogWriter:    io.Discard,
+			})
+			got[i] = outcome{text, err}
+		}()
+	}
+	wg.Wait()
+
+	for i, o := range got {
+		if o.err != nil {
+			t.Errorf("run %d: %v", i, o.err)
+			continue
+		}
+		read, err := base64.StdEncoding.DecodeString(o.text)
+		if err != nil {
+			t.Errorf("run %d: final message %q not base64: %v", i, o.text, err)
+			continue
+		}
+		if want := fmt.Sprintf(`{"type":"object","title":"schema-%d"}`, i); string(read) != want {
+			t.Errorf("run %d sent schema %s, codex read %s", i, want, read)
+		}
+	}
+
+	// Every run leaves its own settings, prompt, output and schema files.
+	entries, err := os.ReadDir(tempDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]int{}
+	prompts := map[string]bool{}
+	for _, e := range entries {
+		name := e.Name()
+		for _, kind := range []string{"-worker-settings.json", "-worker-prompt.md", "-worker-output.txt", "-schema.json"} {
+			if strings.HasSuffix(name, kind) {
+				kinds[kind]++
+			}
+		}
+		if strings.HasSuffix(name, "-worker-prompt.md") {
+			data, err := os.ReadFile(filepath.Join(tempDir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			prompts[string(data)] = true
+		}
+	}
+	for _, kind := range []string{"-worker-settings.json", "-worker-prompt.md", "-worker-output.txt", "-schema.json"} {
+		if kinds[kind] != n {
+			t.Errorf("%d files *%s, want %d (one per run)", kinds[kind], kind, n)
+		}
+	}
+	if len(prompts) != n {
+		t.Errorf("%d distinct prompt dumps, want %d", len(prompts), n)
+	}
 }

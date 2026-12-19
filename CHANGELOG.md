@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.3] - 2026-12-19
+
+### Fixed
+- Concurrent Codex runs with the same `Name` and `TempDir` could read each other's output schema: the `--output-schema` file was `{stamp}-{name}-schema.json` with a millisecond-precise stamp, so a run starting in the same millisecond overwrote it before `codex` read it, and Codex silently answered in another run's shape. `codex.Run` (and so `RunStructured`, and `aclio.RunStructured` and `SendStructured` on Codex) now creates the file exclusively with `os.CreateTemp`, as `{stamp}-{name}-{random}-schema.json` (mode 0600), so no other call, in this process or another, can overwrite it
+- Debug dumps of same-name calls started in the same millisecond overwrote each other, on Claude and Codex, contrary to `RunOpts.TempDir`'s doc: `cliexec.DebugStamp`, the stamp all of a call's dumps share, is now the millisecond time followed by the process id and a process-wide counter, `20261219-120000.000-4242-000001`, unique per call. The time still comes first, so `ls` lists the dumps chronologically
+- Codex's output dump used the raw `RunOpts.Name` in its filename instead of the normalised one, so a name with a `/` or a space lost the dump or named it unlike the call's other dumps; it is now `{stamp}-{name}-output.txt` with the name normalised like the rest
+- Tests: `TestRunConcurrentSameNameSchemas`, 20 parallel same-name Codex runs into one `TempDir` with a fake `codex` that echoes the schema file it was given, each reading back its own schema and leaving its own dumps; `TestDebugStampUnique`, `TestWriteSchemaFileSameStampDistinct`, `TestWriteSchemaFileEphemeralCleanup`, and `TestDebugStampFormat` and `TestWriteSchemaFileStampPrefixed` updated for the new names
+
 ## [0.21.2] - 2026-12-19
 
 ### Fixed
@@ -253,6 +261,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.21.3]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.21.2...v0.21.3
 [0.21.2]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.21.1...v0.21.2
 [0.21.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.20.1...v0.21.0
