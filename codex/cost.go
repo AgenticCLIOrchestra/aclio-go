@@ -281,8 +281,8 @@ type priorFile struct {
 
 // statPrior records the path and size of the session file of the thread opts
 // resumes, before the CLI starts, so a failed run's pricing can tell its own
-// turn from the previous run's (see priceRun). It costs one stat. It is the
-// zero priorFile for a new thread, an --ephemeral run, or when the file can't
+// turn from the previous run's (see priceRun). It finds the session file and
+// stats it, without reading it. It is the zero priorFile for a new thread, an --ephemeral run, or when the file can't
 // be found.
 func statPrior(absDir string, opts RunOpts) priorFile {
 	if opts.Ephemeral || opts.ResumeSessionID == "" {
@@ -345,8 +345,8 @@ func sessionPath(absDir string, opts RunOpts, threadID string) (string, error) {
 // when that is set. When the run is --ephemeral, or its session file or the
 // file's last turn can't be found or read, result is left as it is: the
 // stream's usage, and no cost. So it is when prior names the same file and
-// the file holds no turn started after the size prior recorded: its last turn is then an
-// earlier run's, not this one's.
+// the file holds no turn started after the size prior recorded: its last
+// turn is then an earlier run's, not this one's.
 func priceRun(absDir string, opts RunOpts, result *RunResult, prior priorFile) {
 	if opts.Ephemeral || result == nil || result.ThreadID == "" {
 		return
