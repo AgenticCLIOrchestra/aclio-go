@@ -141,8 +141,8 @@ func TestSendCodexFailure(t *testing.T) {
 	}
 }
 
-// A Codex ResumeID that isn't a thread id (here a flag) is an error before
-// the CLI starts, for a run and for a session's turn alike.
+// A flag-like Codex ResumeID (here --last) is an error before the CLI
+// starts, for a run and for a session's turn alike.
 func TestCodexBadResumeID(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "ran")
