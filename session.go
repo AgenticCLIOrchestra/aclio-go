@@ -67,7 +67,8 @@ func StartSession(req Request) (*Session, error) {
 // Send runs one turn and returns its Result. Result.CostUSD and the token
 // counts are the turn's own, so they add up across turns. On ctrl+c the turn
 // stops with an error wrapping ErrInterrupted; with Claude the session stays
-// usable afterwards.
+// usable afterwards. A failed Codex turn returns its Result (thread id, usage
+// and cost of what ran) beside the error, as Run does.
 func Send(s *Session, prompt string) (Result, error) {
 	if s.req.Provider == Claude {
 		_, res, err := sendClaude[json.RawMessage](s, prompt)
@@ -167,14 +168,13 @@ func sendCodex(s *Session, prompt string, run func(Request) (Result, error)) (Re
 	req := s.req
 	req.Prompt = prompt
 	req.ResumeID = s.id
+	// A failed turn's Result has its thread too (see Run): the next turn
+	// resumes it, as a Claude session does after a failed turn.
 	res, err := run(req)
-	if err != nil {
-		return res, err
-	}
 	if res.SessionID != "" {
 		s.id = res.SessionID
 	}
-	return res, nil
+	return res, err
 }
 
 // Interrupt stops the turn in flight, as ctrl+c during Send does, without a

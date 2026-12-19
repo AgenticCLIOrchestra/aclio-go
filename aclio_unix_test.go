@@ -3,7 +3,9 @@
 package aclio
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -56,5 +58,85 @@ func TestRunMCPServers(t *testing.T) {
 	}
 	if strings.Contains(got, "s3cret") || strings.Contains(got, "v4lue") {
 		t.Errorf("args leak a Request.Env value: %q", got)
+	}
+}
+
+// failingCodex puts a fake codex first on PATH that starts thread t-fail,
+// reports a refused request and exits 1, and returns a CODEX_HOME holding the
+// thread's session file.
+func failingCodex(t *testing.T) string {
+	t.Helper()
+	const thread = "019b3a5e-7c1d-7f20-9a4b-3c2d1e0f9a8b"
+	dir := t.TempDir()
+	script := "#!/bin/sh\ncat >/dev/null\n" +
+		`echo '{"type":"thread.started","thread_id":"` + thread + `"}'` + "\n" +
+		`echo '{"type":"turn.started"}'` + "\n" +
+		`echo '{"type":"error","message":"{\"type\":\"error\",\"error\":{\"message\":\"Invalid schema.\",\"code\":\"invalid_json_schema\"},\"status\":400}"}'` + "\n" +
+		`echo '{"type":"turn.failed","error":{"message":"{\"type\":\"error\",\"error\":{\"message\":\"Invalid schema.\",\"code\":\"invalid_json_schema\"},\"status\":400}"}}'` + "\n" +
+		"exit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	home := t.TempDir()
+	data, err := os.ReadFile(filepath.Join("codex", "testdata", "resumed.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := filepath.Join(home, "sessions", "2026", "12", "19")
+	if err := os.MkdirAll(day, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(day, "rollout-2026-12-19T10-00-00-"+thread+".jsonl"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+// A failed Codex run returns its Result (thread, usage, cost of what ran)
+// beside an error carrying Codex's reason and wrapping the exit error.
+func TestRunStructuredCodexFailure(t *testing.T) {
+	home := failingCodex(t)
+	_, res, err := RunStructured[struct {
+		Word string `json:"word"`
+	}](Request{
+		Provider:  Codex,
+		Dir:       t.TempDir(),
+		Prompt:    "hi",
+		Env:       []string{"CODEX_HOME=" + home},
+		LogWriter: &strings.Builder{},
+	})
+	if err == nil || err.Error() != "codex: exit status 1: invalid_json_schema (400): Invalid schema." {
+		t.Fatalf("err = %v", err)
+	}
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		t.Errorf("errors.As(%v, *exec.ExitError) = false", err)
+	}
+	if res.Provider != Codex || res.SessionID != "019b3a5e-7c1d-7f20-9a4b-3c2d1e0f9a8b" ||
+		res.InputTokens != 20 || res.CachedTokens != 13963 || res.OutputTokens != 5 || res.CostUSD <= 0 {
+		t.Errorf("res = %+v", res)
+	}
+}
+
+// A failed Codex session turn returns its Result too, and the session takes
+// up its thread.
+func TestSendCodexFailure(t *testing.T) {
+	home := failingCodex(t)
+	s, err := StartSession(Request{Provider: Codex, Dir: t.TempDir(), Env: []string{"CODEX_HOME=" + home}, LogWriter: &strings.Builder{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseSession(s)
+	res, err := Send(s, "hi")
+	if err == nil || !strings.Contains(err.Error(), "Invalid schema.") {
+		t.Fatalf("err = %v", err)
+	}
+	if res.SessionID != "019b3a5e-7c1d-7f20-9a4b-3c2d1e0f9a8b" || res.CostUSD <= 0 {
+		t.Errorf("res = %+v", res)
+	}
+	if id := SessionID(s); id != res.SessionID {
+		t.Errorf("SessionID = %q", id)
 	}
 }

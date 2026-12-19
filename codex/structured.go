@@ -22,6 +22,8 @@ func ParseStructured[T any](finalText string) (T, error) {
 // jsonschema.FromType; set it explicitly when the schema can't be derived from
 // the type (e.g. discriminated unions behind interface fields). Returns the
 // decoded output alongside the RunResult (thread id, usage, cost; see Run).
+// On a failed run or a parse error, the RunResult is filled in as far as the
+// run got, beside the error.
 func RunStructured[T any](absDir string, opts RunOpts) (T, *RunResult, error) {
 	var zero T
 
@@ -35,7 +37,7 @@ func RunStructured[T any](absDir string, opts RunOpts) (T, *RunResult, error) {
 
 	finalText, result, err := Run(absDir, opts)
 	if err != nil {
-		return zero, nil, err
+		return zero, result, err
 	}
 
 	v, err := ParseStructured[T](finalText)

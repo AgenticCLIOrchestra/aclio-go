@@ -4,23 +4,129 @@ package codex
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
 
+// failedStream is a run Codex refused after starting the thread.
+var failedStream = []string{
+	`{"type":"thread.started","thread_id":"` + fixtureThread + `"}`,
+	`{"type":"turn.started"}`,
+	`{"type":"error","message":"Reconnecting... 1/5 (unexpected status 401 Unauthorized)"}`,
+	`{"type":"error","message":"unexpected status 401 Unauthorized: Incorrect API key provided"}`,
+	`{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized: Incorrect API key provided (auth error code: invalid_api_key)"}}`,
+}
+
+// A failed run's error has Codex's reason and wraps the exit error, and the
+// run comes back as far as it got: its thread, and the usage and cost of what
+// ran, from the session file.
+func TestRunFailureKeepsReasonAndResult(t *testing.T) {
+	fakeCodexExit(t, "2026-12-19T10:00:00Z ERROR codex_api::endpoint::responses_websocket: failed to connect\n", 1, failedStream...)
+	home := t.TempDir()
+	writeSession(t, filepath.Join(home, "sessions"), "resumed.jsonl", "rollout-2026-12-19T10-00-00-"+fixtureThread+".jsonl")
+
+	var log, stderr bytes.Buffer
+	tempDir := t.TempDir()
+	_, result, err := Run(t.TempDir(), RunOpts{
+		Prompt:    "hi",
+		Env:       []string{"CODEX_HOME=" + home},
+		LogWriter: &log,
+		Stderr:    &stderr,
+		TempDir:   tempDir,
+	})
+	want := "codex: exit status 1: unexpected status 401 Unauthorized: Incorrect API key provided (auth error code: invalid_api_key)"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+		t.Errorf("errors.As(%v, *exec.ExitError) = false", err)
+	}
+	if result == nil || result.ThreadID != fixtureThread || result.Usage.InputTokens != 13983 || !near(result.CostUSD, 0.0059452) {
+		t.Fatalf("result = %+v", result)
+	}
+	if !strings.Contains(stderr.String(), "failed to connect") {
+		t.Errorf("stderr = %q", stderr.String())
+	}
+	if !strings.Contains(log.String(), "[codex] [usage]") {
+		t.Errorf("log = %q, want a [usage] line", log.String())
+	}
+	entries, _ := os.ReadDir(tempDir)
+	dumped := false
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), "-error.txt") {
+			data, _ := os.ReadFile(filepath.Join(tempDir, e.Name()))
+			dumped = strings.Contains(string(data), "invalid_api_key")
+		}
+	}
+	if !dumped {
+		t.Errorf("no error dump with the reason in %v", entries)
+	}
+}
+
+// A run that fails before any turn starts reports stderr's last line, and
+// RunOpts.Stderr still gets everything.
+func TestRunFailureNotLoggedIn(t *testing.T) {
+	msg := "Error: Not logged in. Run `codex login` or set CODEX_API_KEY."
+	fakeCodexExit(t, msg+"\n", 1)
+
+	var stderr bytes.Buffer
+	_, result, err := Run(t.TempDir(), RunOpts{Prompt: "hi", Stderr: &stderr, LogWriter: &bytes.Buffer{}})
+	if err == nil || err.Error() != "codex: exit status 1: "+msg {
+		t.Fatalf("err = %v", err)
+	}
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		t.Errorf("errors.As(%v, *exec.ExitError) = false", err)
+	}
+	if stderr.String() != msg+"\n" {
+		t.Errorf("stderr = %q", stderr.String())
+	}
+	if result == nil || result.ThreadID != "" {
+		t.Errorf("result = %+v", result)
+	}
+}
+
+// RunStructured returns the failed run's result too.
+func TestRunStructuredFailureKeepsResult(t *testing.T) {
+	fakeCodexExit(t, "", 1, failedStream...)
+	_, result, err := RunStructured[struct {
+		OK bool `json:"ok"`
+	}](t.TempDir(), RunOpts{Prompt: "hi", Ephemeral: true, LogWriter: &bytes.Buffer{}})
+	if err == nil || !strings.Contains(err.Error(), "invalid_api_key") {
+		t.Fatalf("err = %v", err)
+	}
+	if result == nil || result.ThreadID != fixtureThread {
+		t.Errorf("result = %+v", result)
+	}
+}
+
 // fakeCodex puts an executable named codex first on PATH that discards its
 // stdin and prints lines, standing in for the real CLI.
 func fakeCodex(t *testing.T, lines ...string) {
+	t.Helper()
+	fakeCodexExit(t, "", 0, lines...)
+}
+
+// fakeCodexExit is fakeCodex writing stderr to its stderr and exiting with
+// code.
+func fakeCodexExit(t *testing.T, stderr string, code int, lines ...string) {
 	t.Helper()
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out.jsonl")
 	if err := os.WriteFile(out, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\ncat >/dev/null\ncat '" + out + "'\n"
+	errFile := filepath.Join(dir, "err.txt")
+	if err := os.WriteFile(errFile, []byte(stderr), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\ncat >/dev/null\ncat '" + out + "'\ncat '" + errFile + "' >&2\nexit " + strconv.Itoa(code) + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

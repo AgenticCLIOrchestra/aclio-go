@@ -120,6 +120,14 @@ type RunOpts struct {
 // If SIGINT/SIGTERM arrives while the CLI runs, Run reaps the detached child
 // and returns an error wrapping ErrInterrupted rather than exiting the process;
 // branch on it with errors.Is(err, codex.ErrInterrupted).
+//
+// When the CLI fails, the error carries the reason Codex gave: turn.failed's
+// message, else the last error event's that isn't a retry notice, else the
+// last lines of its stderr (e.g. "Not logged in"), as
+// "codex: exit status 1: <reason>", with the exit error wrapped for
+// errors.As. The RunResult then comes back with the error, filled in as far
+// as the run got (thread id, and the usage and cost of what ran); it is nil
+// only for an error before the CLI is spawned (an invalid model, say).
 func Run(absDir string, opts RunOpts) (string, *RunResult, error) {
 	stamp := cliexec.DebugStamp()
 
@@ -143,6 +151,10 @@ func Run(absDir string, opts RunOpts) (string, *RunResult, error) {
 	debugPrompt(opts.TempDir, stamp, opts.Name, opts.Prompt)
 
 	cmd := cliexec.Command(absDir, "codex", args, opts.Stderr, opts.Env)
+	// Keep stderr's last lines for the error of a run that fails before
+	// reporting anything in the stream, passing everything on as before.
+	tail := &stderrTail{w: cmd.Stderr}
+	cmd.Stderr = tail
 	// The prompt travels via stdin, not as a positional argument: a single
 	// argv element is capped at ~128 KB on Linux (MAX_ARG_STRLEN) and the
 	// whole argv+env near ~1 MB elsewhere, and payload-carrying prompts blow
@@ -152,8 +164,15 @@ func Run(absDir string, opts RunOpts) (string, *RunResult, error) {
 
 	result, err := runStream(cmd, opts.Stream, logger)
 	if err != nil {
+		// Report the run as far as it got: its thread, and the usage and cost
+		// of the responses that ran, from the session file.
+		err = runError(err, result, tail)
 		debugError(opts.TempDir, stamp, opts.Name, err)
-		return "", nil, err
+		priceRun(absDir, opts, result)
+		if result.ThreadID != "" {
+			logUsage(logger, opts.Name, result)
+		}
+		return result.FinalText, result, err
 	}
 
 	priceRun(absDir, opts, result)
