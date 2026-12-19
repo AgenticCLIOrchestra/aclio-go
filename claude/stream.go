@@ -15,7 +15,8 @@ import (
 // uniform, greppable taxonomy — one line each, all led by the logger's prefix ("[claude]",
 // or "[claude] [name]" for a named run): [thinking] / [text] (trimmed,
 // truncated), [tool] [<Name>] <summary>, [tool] [denied] <content> for a
-// rejected tool call, [system] (init collapsed to a marker, other subtypes
+// rejected tool call (content given as an array of blocks rendered as its
+// joined text), [system] (init collapsed to a marker, other subtypes
 // passed through raw), and [<type>] / [<type>] [<sub>] for anything
 // unrecognised. Malformed lines are skipped silently.
 func runStream(cmd *exec.Cmd, logger cliexec.Logger) (string, error) {

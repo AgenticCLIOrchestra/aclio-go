@@ -31,7 +31,9 @@ type AssistantMessage struct {
 
 // ContentBlock is one block of an AssistantMessage. Which fields are set
 // depends on Type: Thinking for BlockThinking, Text for BlockText, Name and
-// Input for BlockToolUse. Blocks of other types are kept, with only Type set.
+// Input for BlockToolUse. Blocks of other types are kept, with Type and
+// whichever of Text, Name, Input and Thinking their JSON carries (e.g. a
+// server_tool_use block keeps Name and Input).
 type ContentBlock struct {
 	Type     string `json:"type"`
 	Text     string `json:"text"`
