@@ -21,14 +21,14 @@ func isRetryNotice(message string) bool {
 
 // streamFailure is the reason for a failed run that Codex gave in the stream,
 // or "" when it gave none: turn.failed's message, which is Codex's last word;
-// otherwise the last error event's that isn't a retry notice; otherwise the
-// last error item's that isn't a warning. A message that is itself an API
-// error body is unwrapped (see unwrapAPIError).
+// otherwise the last error event's that isn't a retry notice. Error items are
+// only warnings and notices (a model reroute, say), never a failure. A message
+// that is itself an API error body is unwrapped (see unwrapAPIError).
 func streamFailure(r *RunResult) string {
 	if r == nil {
 		return ""
 	}
-	for _, m := range []string{r.turnFailed, r.streamError, r.itemError} {
+	for _, m := range []string{r.turnFailed, r.streamError} {
 		if m = strings.TrimSpace(m); m != "" {
 			return unwrapAPIError(m)
 		}

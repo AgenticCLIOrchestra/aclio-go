@@ -60,9 +60,9 @@ func TestStreamFailure(t *testing.T) {
 			`{"type":"error","message":"Reconnecting... 1/5"}`,
 			`{"type":"item.completed","item":{"type":"error","message":"deprecated flag","severity":"warning"}}`,
 		}, ""},
-		{"an error item that isn't a warning", []string{
-			`{"type":"item.completed","item":{"type":"error","message":"something broke"}}`,
-		}, "something broke"},
+		{"an error item is not a failure", []string{
+			`{"type":"item.completed","item":{"type":"error","message":"model rerouted: a -> b (x)"}}`,
+		}, ""},
 		{"a run with no error", resumedStream, ""},
 	}
 	for _, tc := range cases {

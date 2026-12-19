@@ -32,9 +32,8 @@ type RunResult struct {
 
 	// The failure Codex reported in the stream, for the error a failed run
 	// returns (see streamFailure): turn.failed's message, the last error
-	// event's that isn't a retry notice, and the last error item's that
-	// isn't a warning.
-	turnFailed, streamError, itemError string
+	// event's that isn't a retry notice.
+	turnFailed, streamError string
 }
 
 // Usage mirrors the `usage` block on Codex's turn.completed event, and on its

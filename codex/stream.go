@@ -30,10 +30,6 @@ type codexItem struct {
 	Type    string `json:"type"`
 	Text    string `json:"text"`
 	Command string `json:"command"`
-	// Message and Severity are an error item's; Severity is "warning" for
-	// Codex's warnings, which it reports as error items too.
-	Message  string `json:"message"`
-	Severity string `json:"severity"`
 }
 
 // runStream drives cmd, parsing the JSONL event stream into a RunResult and
@@ -83,10 +79,6 @@ func handleStreamLine(line string, result *RunResult, logEvents bool, logger cli
 		case "agent_message":
 			// The last agent message is the agent's final answer.
 			result.FinalText = item.Text
-		case "error":
-			if item.Severity != "warning" && strings.TrimSpace(item.Message) != "" {
-				result.itemError = item.Message
-			}
 		}
 	case "error":
 		if !isRetryNotice(event.Message) && strings.TrimSpace(event.Message) != "" {
