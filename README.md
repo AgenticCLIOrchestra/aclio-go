@@ -378,7 +378,7 @@ case errors.Is(err, io.EOF):                  // ctrl+d on empty line / closed s
 }
 ```
 
-Runs the terminal in raw mode for the duration of one submission: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys both supported; other terminals ignore it), bracketed paste inserts multi-line text without sending, backspace edits within the current line. Falls back to a plain buffered read when stdin isn't a TTY.
+Runs the terminal in raw mode for the duration of one submission: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys both supported; other terminals ignore it), bracketed paste inserts multi-line text without sending, backspace edits within the current line. ctrl+c and ctrl+d work in those keyboard modes too, where the terminal sends them as escape sequences (`CSI 99;5u`, `CSI 27;5;99~`) rather than control bytes. Arrows, function keys (CSI and SS3 forms) and other chords are ignored without leaking into the line, and an escape sequence that arrives split across reads (over ssh, say) is waited for (up to 200 ms after its ESC, on unix) rather than taken for a lone ESC. Falls back to a plain buffered read when stdin isn't a TTY.
 
 ## Interrupts
 
