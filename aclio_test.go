@@ -103,6 +103,35 @@ func TestCodexOptsMapping(t *testing.T) {
 	}
 }
 
+// A Codex session's later turns resume the thread with the session's sandbox
+// kept, so they reach codex's resume path (which passes the sandbox as a
+// config override, since `codex exec resume` has no --sandbox).
+func TestCodexSessionResumesWithSandbox(t *testing.T) {
+	s, err := StartSession(Request{
+		Provider:  Codex,
+		CodexOpts: &codex.RunOpts{Sandbox: codex.SandboxReadOnly},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []codex.RunOpts
+	run := func(req Request) (Result, error) {
+		got = append(got, codexOpts(req))
+		return Result{SessionID: "thread-1"}, nil
+	}
+	for _, p := range []string{"first", "second"} {
+		if _, err := sendCodex(s, p, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got[0].ResumeSessionID != "" || got[0].Sandbox != codex.SandboxReadOnly {
+		t.Errorf("first turn = %+v, want a fresh read-only run", got[0])
+	}
+	if got[1].ResumeSessionID != "thread-1" || got[1].Sandbox != codex.SandboxReadOnly || got[1].Prompt != "second" {
+		t.Errorf("second turn = %+v, want a read-only resume of thread-1", got[1])
+	}
+}
+
 // The per-call LogWriter is a shared field: it always comes from the Request,
 // never from the provider escape hatch.
 func TestLogWriterMapping(t *testing.T) {
