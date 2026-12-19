@@ -160,7 +160,7 @@ func (g *interruptGuard) wasInterrupted() bool { return g.interrupted.Load() }
 // landed — so the message never reads "interrupted by signal: <nil>".
 func interruptedErr(waitErr error) error {
 	if waitErr != nil {
-		return fmt.Errorf("%w: %v", ErrInterrupted, waitErr)
+		return fmt.Errorf("%w: %w", ErrInterrupted, waitErr)
 	}
 	return ErrInterrupted
 }

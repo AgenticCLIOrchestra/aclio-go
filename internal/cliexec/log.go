@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/agenticcliorchestra/aclio-go/stream"
 )
@@ -170,17 +171,29 @@ const (
 	MaxText      = 1000
 )
 
-// Truncate shortens s to at most max runes with an ellipsis, never splitting
-// a rune, for log lines that shouldn't dump huge tool inputs or message
-// bodies.
+// Truncate shortens s to at most max runes, the last three of them an
+// ellipsis ("..."), never splitting a rune, for log lines that shouldn't dump
+// huge tool inputs or message bodies. A string of at most max runes is
+// returned whole; with max below 3 there is no room for the ellipsis, so only
+// the first max runes are kept.
 func Truncate(s string, max int) string {
 	if len(s) <= max {
 		return s // bytes ≥ runes: short enough either way
 	}
+	if max <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	keep, ellipsis := max-3, "..."
+	if max < 3 {
+		keep, ellipsis = max, ""
+	}
 	runes := 0
 	for i := range s {
-		if runes == max {
-			return s[:i] + "..."
+		if runes == keep {
+			return s[:i] + ellipsis
 		}
 		runes++
 	}
