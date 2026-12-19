@@ -18,7 +18,8 @@ import (
 // a result whose structured_output counts the turns and whose total cost
 // grows by 0.01 a turn; an interrupt gets a control_response and an aborted
 // result; a message containing "die" makes it exit; one containing "ask" makes
-// it send its own control_request first and wait for the reply. Its argv is
+// it send its own control_request first and wait for the reply; one containing
+// "bigint" gets a result whose structured_output n is 2^53+1. Its argv is
 // written to args.txt in the returned dir.
 func fakeSessionCLI(t *testing.T) string {
 	t.Helper()
@@ -37,6 +38,10 @@ while IFS= read -r line; do
     *'"type":"user"'*)
       case "$line" in *die*) exit 3 ;; esac
       case "$line" in *hang*) continue ;; esac
+      case "$line" in *bigint*)
+        printf '{"type":"result","subtype":"success","session_id":"s1","structured_output":{"n":9007199254740993}}\n'
+        continue ;;
+      esac
       case "$line" in *ask*)
         printf '{"type":"control_request","request_id":"cli_1","request":{"subtype":"can_use_tool"}}\n'
         IFS= read -r reply
@@ -111,6 +116,21 @@ func TestSessionRefusesCLIControlRequests(t *testing.T) {
 	v, _, err := SendStructured[counted](s, "ask")
 	if err != nil || v.N != 1 {
 		t.Fatalf("v = %+v, err = %v", v, err)
+	}
+}
+
+// An integer above 2^53 in a turn's structured_output comes back exactly.
+func TestSessionSendStructuredBigInt(t *testing.T) {
+	fakeSessionCLI(t)
+	s := startFake(t, &bytes.Buffer{})
+	v, _, err := SendStructured[struct {
+		N int64 `json:"n"`
+	}](s, "bigint")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.N != 9007199254740993 {
+		t.Errorf("n = %d, want 9007199254740993", v.N)
 	}
 }
 

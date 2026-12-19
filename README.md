@@ -128,7 +128,7 @@ triage, result, err := claude.RunStructured[Triage]("/abs/workdir", claude.RunOp
 })
 ```
 
-`RunStructured` generates the schema from `Triage` (unless `RunOpts.JsonSchema` is set — do that when the schema can't be derived from the type, e.g. discriminated unions behind interface fields), passes it via `--json-schema`, and decodes `structured_output` into the struct. Already holding a result blob? `claude.ParseStructured[Triage](out)` is the decode half on its own.
+`RunStructured` generates the schema from `Triage` (unless `RunOpts.JsonSchema` is set — do that when the schema can't be derived from the type, e.g. discriminated unions behind interface fields), passes it via `--json-schema`, and decodes `structured_output` into the struct straight from the CLI's JSON, so integers above 2^53 come back exact (`RunResult.StructuredOutput`, a `map[string]any`, holds them as `float64`; `RunResult.StructuredOutputRaw` has the bytes as printed). Already holding a result blob? `claude.ParseStructured[Triage](out)` is the decode half on its own.
 
 #### Sessions
 

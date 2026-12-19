@@ -18,7 +18,7 @@ func ParseStructured[T any](cliOutput string) (T, *RunResult, error) {
 		return v, nil, fmt.Errorf("parsing claude output: %w", err)
 	}
 
-	if err := Structured(cliOutput, &v); err != nil {
+	if err := decodeStructured(parsed, &v); err != nil {
 		return v, parsed, err
 	}
 	return v, parsed, nil
