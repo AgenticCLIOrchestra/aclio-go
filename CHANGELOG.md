@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.22.0] - 2026-12-19
 
 ### Fixed
-- Claude structured output lost precision above 2^53: `structured_output` was decoded into `RunResult.StructuredOutput`, a `map[string]any` of `float64` numbers, then re-encoded into the caller's type, so an `int64` of `9007199254740993` came back as `9007199254740992` without error. `claude.Structured`, `ParseStructured`, `RunStructured` and `SendStructured` (and so `aclio.RunStructured`, `SendStructured` and `Send` on Claude) now decode the CLI's JSON straight into the type; a `json.RawMessage` target gets the bytes as the CLI printed them, no longer re-sorted and rewritten. A result without `structured_output` still decodes as the zero value without error. `ParseStructured` parses the blob once instead of twice
+- Claude structured output is now decoded straight from the CLI's JSON as printed, no longer from a map re-encoded into JSON. `claude.Structured`, `ParseStructured`, `RunStructured` and `SendStructured` (and so `aclio.RunStructured` and `SendStructured` on Claude) do this; a `json.RawMessage` target gets the bytes as the CLI printed them, no longer re-sorted and rewritten. A result without `structured_output` still decodes as the zero value without error. The CLI itself emits numbers as doubles, so integers above 2^53 are already rounded in its output: use string fields for such values
 
 ### Added
 - `claude.RunResult.StructuredOutputRaw`, `structured_output` as the CLI printed it, filled in by `ParseResult`. `StructuredOutput` stays a `map[string]any`, unchanged

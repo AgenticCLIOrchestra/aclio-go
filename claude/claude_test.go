@@ -122,8 +122,8 @@ func TestParseStructured(t *testing.T) {
 	}
 }
 
-// Integers above 2^53 come back exactly: structured_output is decoded from
-// the CLI's own JSON, not through a map of float64s.
+// structured_output is decoded from the CLI's own JSON, not through a map of
+// float64s (the real CLI never prints such numbers; this checks the decoder).
 func TestStructuredKeepsIntegerPrecision(t *testing.T) {
 	blob := `{"type":"result","session_id":"s","structured_output":{"id":9007199254740993,"max":9223372036854775807,"umax":18446744073709551615}}`
 
