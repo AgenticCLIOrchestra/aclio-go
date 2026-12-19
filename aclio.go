@@ -22,9 +22,11 @@
 package aclio
 
 import (
-	"errors"
 	"fmt"
 	"io"
+	"regexp"
+	"sort"
+	"strings"
 
 	"github.com/agenticcliorchestra/aclio-go/claude"
 	"github.com/agenticcliorchestra/aclio-go/codex"
@@ -79,8 +81,9 @@ func SetEventHandlerFactory(h EventHandlerFactory) { cliexec.SetEventHandlerFact
 // provider's equivalent; provider-specific extras ride along in ClaudeOpts /
 // CodexOpts (only the non-shared fields of those are consulted — Prompt,
 // Model, schema, resume id and totals, name, streaming, the log writer,
-// stderr, env, the MCP servers and the event handler always come from this
-// Request).
+// stderr, env, the MCP servers and the event handler come from this Request;
+// only CodexOpts.MCPServers, when set, replaces the Request's MCP servers,
+// and CodexOpts.IgnoreUserConfig adds to its StrictMCPConfig).
 type Request struct {
 	Provider Provider
 	Dir      string
@@ -121,15 +124,32 @@ type Request struct {
 	Env []string
 	// MCPServers maps a server name to its configuration: the MCP servers
 	// the agent may use during this call (a session: in each process it
-	// starts), calling their tools as mcp__<name>__<tool> when
-	// ClaudeOpts.AllowedTools lets it. See claude.RunOpts.MCPServers: they
-	// go to the CLI in a temporary file only the owner can read, removed
-	// afterwards, and are never logged or dumped. Claude only for now: a
-	// Codex request with MCPServers or StrictMCPConfig set is an error.
+	// starts), calling their tools as mcp__<name>__<tool>. They are never
+	// logged or dumped.
+	//
+	// Claude: when ClaudeOpts.AllowedTools lets it. See
+	// claude.RunOpts.MCPServers: they go to the CLI in a temporary file only
+	// the owner can read, removed afterwards.
+	//
+	// Codex: every tool of every server, approved up front, the run's
+	// approval policy "never" (see codex.RunOpts.MCPServers); they go on the
+	// command line, visible in the process list. Codex has no SSE transport
+	// and expands no ${VAR}: an Env entry KEY: "${KEY}" passes KEY on from
+	// the CLI's environment, a header "${VAR}" or an Authorization header
+	// "Bearer ${VAR}" takes its value from VAR, and any other ${ is an error.
+	// A stdio server gets only Codex's default variables (HOME, PATH, USER,
+	// ...) plus its Env, not the host's or Request.Env's environment as on
+	// Claude: list any other variable it needs as KEY: "${KEY}".
+	// To narrow the tools or set timeouts, set CodexOpts.MCPServers, which
+	// then replaces these.
 	MCPServers map[string]MCPServer
-	// StrictMCPConfig makes the CLI load only MCPServers, none of the
-	// user's or the project's own; nil means strict whenever MCPServers is
-	// set. See claude.RunOpts.StrictMCPConfig.
+	// StrictMCPConfig makes the CLI load only the given MCP servers, none of
+	// the user's own; nil means strict whenever there are servers. Claude:
+	// --strict-mcp-config, which skips the project's too (see
+	// claude.RunOpts.StrictMCPConfig). Codex: --ignore-user-config, its only
+	// way to keep the user's servers out, which skips the user's whole
+	// config.toml (default model, reasoning effort, profiles, ...) but not a
+	// project's .codex/config.toml (see codex.RunOpts.IgnoreUserConfig).
 	StrictMCPConfig *bool
 	// EventHandlerFactory is called once at the start of this call and
 	// returns the handler that sees, and may change, every line logged for it
@@ -142,7 +162,8 @@ type Request struct {
 	// Provider is Claude.
 	ClaudeOpts *claude.RunOpts
 	// CodexOpts supplies Codex-only extras (Sandbox, SkipGitRepoCheck,
-	// Ephemeral, TempDir). Consulted only when Provider is Codex.
+	// Ephemeral, TempDir, IgnoreUserConfig, and MCPServers, which replaces
+	// the Request's when set). Consulted only when Provider is Codex.
 	CodexOpts *codex.RunOpts
 }
 
@@ -190,13 +211,105 @@ type Totals = claude.Totals
 // MCPServer is one MCP server's configuration; see claude.MCPServer.
 type MCPServer = claude.MCPServer
 
-// checkCodex rejects the shared fields Codex doesn't support yet, rather than
-// run without them.
+// checkCodex rejects what Codex can't run as asked, rather than run without
+// it: shared MCP servers codexMCPServers can't map (unless CodexOpts.MCPServers
+// replaces them).
 func checkCodex(req Request) error {
-	if len(req.MCPServers) > 0 || req.StrictMCPConfig != nil {
-		return errors.New("aclio: MCPServers and StrictMCPConfig are supported for Claude only")
+	if req.CodexOpts != nil && req.CodexOpts.MCPServers != nil {
+		return nil
 	}
-	return nil
+	_, err := codexMCPServers(req.MCPServers)
+	return err
+}
+
+// envRefRegex matches a whole ${VAR} reference, VAR in group 1.
+var envRefRegex = regexp.MustCompile(`^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
+
+// bearerRefRegex matches "Bearer ${VAR}", VAR in group 1.
+var bearerRefRegex = regexp.MustCompile(`^Bearer \$\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
+
+// codexMCPServers maps the shared servers to Codex's, every tool enabled.
+// Codex expands no ${VAR}, so the references Claude Code would expand become
+// Codex's own ways of reading the environment: an Env entry KEY: "${KEY}" is
+// passed on as env_vars KEY, a header "${VAR}" read from VAR
+// (env_http_headers), and an Authorization header "Bearer ${VAR}" sent from
+// VAR (bearer_token_env_var). Any other ${ in a value is an error, as is an
+// SSE server (Codex has stdio and streamable HTTP only) or another type.
+func codexMCPServers(servers map[string]MCPServer) (map[string]codex.MCPServer, error) {
+	if len(servers) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]codex.MCPServer, len(servers))
+	for name, s := range servers {
+		literal := func(what, v string) error {
+			if strings.Contains(v, "${") {
+				return fmt.Errorf("aclio: MCP server %q: Codex expands no ${VAR}, and its %s %q can't be mapped: set CodexOpts.MCPServers instead", name, what, v)
+			}
+			return nil
+		}
+		c := codex.MCPServer{Command: s.Command, Args: s.Args, URL: s.URL}
+		switch s.Type {
+		case "", "stdio":
+			if s.URL != "" {
+				return nil, fmt.Errorf("aclio: MCP server %q is a stdio server (type %q) but has a url", name, s.Type)
+			}
+		case "http":
+			if s.Command != "" {
+				return nil, fmt.Errorf("aclio: MCP server %q of type http has a command", name)
+			}
+		case "sse":
+			return nil, fmt.Errorf("aclio: MCP server %q: Codex has no SSE transport, only stdio and streamable HTTP", name)
+		default:
+			return nil, fmt.Errorf("aclio: MCP server %q: Codex has no %q transport, only stdio and streamable HTTP", name, s.Type)
+		}
+		if err := literal("command", s.Command); err != nil {
+			return nil, err
+		}
+		if err := literal("url", s.URL); err != nil {
+			return nil, err
+		}
+		for _, a := range s.Args {
+			if err := literal("argument", a); err != nil {
+				return nil, err
+			}
+		}
+		for k, v := range s.Env {
+			if m := envRefRegex.FindStringSubmatch(v); m != nil && m[1] == k {
+				c.EnvVars = append(c.EnvVars, k)
+				continue
+			}
+			if err := literal("env "+k, v); err != nil {
+				return nil, err
+			}
+			if c.Env == nil {
+				c.Env = map[string]string{}
+			}
+			c.Env[k] = v
+		}
+		sort.Strings(c.EnvVars)
+		for h, v := range s.Headers {
+			if m := envRefRegex.FindStringSubmatch(v); m != nil {
+				if c.EnvHTTPHeaders == nil {
+					c.EnvHTTPHeaders = map[string]string{}
+				}
+				c.EnvHTTPHeaders[h] = m[1]
+				continue
+			}
+			if m := bearerRefRegex.FindStringSubmatch(v); m != nil && strings.EqualFold(h, "Authorization") {
+				c.BearerTokenEnvVar = m[1]
+				continue
+			}
+			if err := literal("header "+h, v); err != nil {
+				return nil, err
+			}
+			if c.Headers == nil {
+				c.Headers = map[string]string{}
+			}
+			c.Headers[h] = v
+		}
+		out[name] = c
+	}
+	return out, nil
 }
 
 // Run routes the request to the selected provider and returns a normalized
@@ -300,7 +413,11 @@ func claudeOpts(req Request) claude.RunOpts {
 }
 
 // codexOpts maps the agnostic Request to codex.RunOpts, overlaying the
-// Codex-only extras from req.CodexOpts when present.
+// Codex-only extras from req.CodexOpts when present. The MCP servers are
+// req.MCPServers mapped by codexMCPServers (checkCodex has checked they map),
+// unless CodexOpts.MCPServers is set, which replaces them; strict
+// (req.StrictMCPConfig, nil meaning strict whenever there are servers) is
+// --ignore-user-config, which CodexOpts.IgnoreUserConfig can also turn on.
 func codexOpts(req Request) codex.RunOpts {
 	opts := codex.RunOpts{
 		Prompt:              req.Prompt,
@@ -320,6 +437,15 @@ func codexOpts(req Request) codex.RunOpts {
 		opts.Ephemeral = e.Ephemeral
 		opts.TempDir = e.TempDir
 	}
+	opts.MCPServers, _ = codexMCPServers(req.MCPServers)
+	if e := req.CodexOpts; e != nil && e.MCPServers != nil {
+		opts.MCPServers = e.MCPServers
+	}
+	strict := len(opts.MCPServers) > 0
+	if req.StrictMCPConfig != nil {
+		strict = *req.StrictMCPConfig
+	}
+	opts.IgnoreUserConfig = strict || (req.CodexOpts != nil && req.CodexOpts.IgnoreUserConfig)
 	return opts
 }
 

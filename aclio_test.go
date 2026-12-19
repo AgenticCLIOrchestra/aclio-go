@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/agenticcliorchestra/aclio-go/claude"
@@ -292,14 +293,69 @@ func TestClaudeOptsMCPServers(t *testing.T) {
 	}
 }
 
-// Codex has no MCP support here yet: a request asking for it fails rather
-// than running without its servers.
-func TestCodexRejectsMCPServers(t *testing.T) {
-	yes := true
-	for _, req := range []Request{
-		{Provider: Codex, Prompt: "hi", MCPServers: map[string]MCPServer{"gh": {Command: "gh-mcp"}}},
-		{Provider: Codex, Prompt: "hi", StrictMCPConfig: &yes},
+// The shared MCP servers map to Codex's, every tool enabled; strict is
+// --ignore-user-config.
+func TestCodexMCPServers(t *testing.T) {
+	no, yes := false, true
+	servers := map[string]MCPServer{
+		"gh":   {Command: "gh-mcp", Args: []string{"-v"}, Env: map[string]string{"GH_TOKEN": "${GH_TOKEN}", "MODE": "ro"}},
+		"docs": {Type: "http", URL: "https://docs.example.com/mcp", Headers: map[string]string{"Authorization": "Bearer ${DOCS_TOKEN}", "X-Key": "${DOCS_KEY}", "X-Team": "a"}},
+	}
+	opts := codexOpts(Request{Provider: Codex, MCPServers: servers})
+	want := map[string]codex.MCPServer{
+		"gh":   {Command: "gh-mcp", Args: []string{"-v"}, Env: map[string]string{"MODE": "ro"}, EnvVars: []string{"GH_TOKEN"}},
+		"docs": {URL: "https://docs.example.com/mcp", Headers: map[string]string{"X-Team": "a"}, EnvHTTPHeaders: map[string]string{"X-Key": "DOCS_KEY"}, BearerTokenEnvVar: "DOCS_TOKEN"},
+	}
+	if !reflect.DeepEqual(opts.MCPServers, want) || !opts.IgnoreUserConfig {
+		t.Errorf("codexOpts = %+v, IgnoreUserConfig %v", opts.MCPServers, opts.IgnoreUserConfig)
+	}
+
+	if opts := codexOpts(Request{Provider: Codex, MCPServers: servers, StrictMCPConfig: &no}); opts.IgnoreUserConfig || len(opts.MCPServers) != 2 {
+		t.Errorf("StrictMCPConfig false: %+v", opts)
+	}
+	if opts := codexOpts(Request{Provider: Codex}); opts.IgnoreUserConfig || opts.MCPServers != nil {
+		t.Errorf("no servers: %+v", opts)
+	}
+	if opts := codexOpts(Request{Provider: Codex, StrictMCPConfig: &yes}); !opts.IgnoreUserConfig {
+		t.Error("StrictMCPConfig true without servers: no --ignore-user-config")
+	}
+	if opts := codexOpts(Request{Provider: Codex, CodexOpts: &codex.RunOpts{IgnoreUserConfig: true}}); !opts.IgnoreUserConfig {
+		t.Error("CodexOpts.IgnoreUserConfig dropped")
+	}
+
+	// CodexOpts.MCPServers replaces the shared ones, even ones Codex can't
+	// take, and makes the run strict by default.
+	own := map[string]codex.MCPServer{"b": {Command: "b-mcp", EnabledTools: []string{"act"}, ToolTimeoutSec: 900}}
+	req := Request{
+		Provider:   Codex,
+		MCPServers: map[string]MCPServer{"old": {Type: "sse", URL: "https://x"}},
+		CodexOpts:  &codex.RunOpts{MCPServers: own},
+	}
+	if err := checkCodex(req); err != nil {
+		t.Errorf("checkCodex = %v", err)
+	}
+	if opts := codexOpts(req); !reflect.DeepEqual(opts.MCPServers, own) || !opts.IgnoreUserConfig {
+		t.Errorf("CodexOpts.MCPServers: %+v", opts)
+	}
+}
+
+// What Codex can't run as asked fails before any CLI starts: an SSE or
+// unknown transport, or a ${VAR} Codex has no way to read.
+func TestCodexRejectsUnmappableMCPServers(t *testing.T) {
+	for _, s := range []MCPServer{
+		{Type: "sse", URL: "https://x/sse"},
+		{Type: "ws", URL: "wss://x"},
+		{Command: "srv", URL: "https://x"},
+		{Type: "http", URL: "https://x", Command: "srv"},
+		{Command: "${BIN}"},
+		{Command: "srv", Args: []string{"--token=${T}"}},
+		{Command: "srv", Env: map[string]string{"TOKEN": "${OTHER}"}},
+		{Command: "srv", Env: map[string]string{"T": "${T:-x}"}},
+		{Type: "http", URL: "https://${HOST}/mcp"},
+		{Type: "http", URL: "https://x", Headers: map[string]string{"X-Key": "key ${K}"}},
+		{Type: "http", URL: "https://x", Headers: map[string]string{"X-Auth": "Bearer ${K}"}},
 	} {
+		req := Request{Provider: Codex, Prompt: "hi", MCPServers: map[string]MCPServer{"s": s}}
 		if _, err := Run(req); err == nil {
 			t.Errorf("Run accepted %+v", req)
 		}

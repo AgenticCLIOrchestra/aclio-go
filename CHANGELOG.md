@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-19
+
+### Added
+- MCP servers on Codex runs: `codex.RunOpts.MCPServers`, a map from server name to the new `codex.MCPServer` (`Command`, `Args`, `Env`, `EnvVars` for a stdio server; `URL`, `Headers`, `EnvHTTPHeaders`, `BearerTokenEnvVar` for a streamable HTTP one; `EnabledTools`, nil meaning all; `StartupTimeoutSec`, `ToolTimeoutSec`). `codex exec` has no MCP flag, so they are passed as `-c mcp_servers.<name>.<key>=<TOML>` overrides, values written as TOML, each server's tools approved up front with `default_tools_approval_mode="approve"`, and the run given `-c approval_policy="never"`: `codex exec` can't ask, and cancels an MCP call needing approval otherwise. They are never logged (the `[start]` line gains `mcp_servers=` with their names only) nor written to the debug dumps. Server names may hold letters, digits, `_` and `-`, starting with a letter or digit; a server needs exactly one of `Command` and `URL`, and args or env with a URL, headers with a command, a negative timeout or a value that isn't valid UTF-8 are an error before the CLI is spawned
+- `codex.RunOpts.IgnoreUserConfig` maps to `--ignore-user-config`: Codex doesn't load `$CODEX_HOME/config.toml` (the login still comes from `CODEX_HOME`)
+- `aclio.Request.MCPServers` and `StrictMCPConfig` work for Codex requests and sessions, which refused them. The shared servers map to Codex's with every tool enabled; an `sse` server, or another type than stdio and `http`, is an error, Codex having stdio and streamable HTTP only. Codex expands no `${VAR}`, so an `Env` entry `KEY: "${KEY}"` becomes `EnvVars` `KEY`, a header `"${VAR}"` `EnvHTTPHeaders`, an `Authorization` header `"Bearer ${VAR}"` `BearerTokenEnvVar`, and any other `${` is an error rather than sent literally. Strict (nil meaning strict whenever there are servers) is `--ignore-user-config`, Codex's only way to keep the user's own servers out. `Request.CodexOpts.MCPServers`, when set, replaces the shared servers (to narrow tools or set timeouts), and `CodexOpts.IgnoreUserConfig` turns the flag on too
+- Known limits, in the README: `-c` is marked deprecated in Codex, with no dedicated MCP flag; `--ignore-user-config` skips the user's whole `config.toml` (default model, reasoning effort, profiles, ...) but not a project's `.codex/config.toml` nor the system config; `approval_policy="never"` covers the whole run whenever there is a server; the servers' configuration, `Env` and `Headers` included, is on the command line, visible in the process list; the server process runs outside the sandbox
+
 ## [0.18.0] - 2026-12-19
 
 ### Added
@@ -206,6 +214,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.19.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.16.0...v0.17.0

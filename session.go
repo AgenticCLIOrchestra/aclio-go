@@ -39,12 +39,11 @@ type Session struct {
 
 // StartSession checks req and returns a session for it. req configures every
 // turn: Provider, Dir, Model, Name, Stream (implied for Claude), LogWriter,
-// Stderr, Env, MCPServers and StrictMCPConfig (Claude only),
-// EventHandlerFactory and the provider extras; ResumeID picks up an
-// existing conversation (and ClaudeOpts.ForkSession forks it), and
-// ResumeTotals gives its totals so far (the last Result's SessionTotals), so
-// that the first Claude turn's cost is its own. req.Prompt must be empty —
-// send prompts with Send.
+// Stderr, Env, MCPServers and StrictMCPConfig, EventHandlerFactory and the
+// provider extras; ResumeID picks up an existing conversation (and
+// ClaudeOpts.ForkSession forks it), and ResumeTotals gives its totals so far
+// (the last Result's SessionTotals), so that the first Claude turn's cost is
+// its own. req.Prompt must be empty — send prompts with Send.
 //
 // Nothing is launched until the first turn. With Claude, the structured
 // output schema is fixed for the whole session: req.JSONSchema if set,

@@ -65,6 +65,23 @@ type RunOpts struct {
 	// Without a session file, the run's cost can't be worked out: the
 	// result's CostUSD is zero and its Usage the stream's (see RunResult).
 	Ephemeral bool `json:"ephemeral"`
+	// IgnoreUserConfig maps to --ignore-user-config: Codex doesn't load
+	// $CODEX_HOME/config.toml (the login still comes from CODEX_HOME), so none
+	// of the user's own MCP servers start, but neither do the user's default
+	// model, reasoning effort, profiles and other settings apply. A project's
+	// .codex/config.toml and the system config are still loaded.
+	IgnoreUserConfig bool `json:"ignore_user_config"`
+	// MCPServers maps a server name to its configuration: the MCP servers the
+	// agent may use during this run, calling their tools as
+	// mcp__<name>__<tool>. `codex exec` has no MCP flag, so they go on the
+	// command line as -c mcp_servers.<name>.<key>=<TOML> overrides, visible in
+	// the process list; each server's tools are approved up front
+	// (default_tools_approval_mode="approve"), and with any server the whole
+	// run gets -c approval_policy="never", since `codex exec` can't ask and
+	// would cancel a call needing approval. Names may hold letters, digits, _
+	// and -, starting with a letter or digit. They are never logged (the
+	// [start] line lists their names only) nor written to the debug dumps.
+	MCPServers map[string]MCPServer `json:"-"`
 	// Stream, when true, logs each JSONL event live as a [codex] line. Events
 	// are parsed either way; this only controls log verbosity.
 	Stream bool `json:"stream"`
@@ -181,6 +198,14 @@ func buildArgs(opts RunOpts, schemaPath string) ([]string, error) {
 	if opts.Ephemeral {
 		args = append(args, "--ephemeral")
 	}
+	if opts.IgnoreUserConfig {
+		args = append(args, "--ignore-user-config")
+	}
+	mcp, err := mcpArgs(opts.MCPServers)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, mcp...)
 	if schemaPath != "" {
 		args = append(args, "--output-schema", schemaPath)
 	}
@@ -237,8 +262,12 @@ func logStart(opts RunOpts, logger cliexec.Logger) {
 	if model == "" {
 		model = "default"
 	}
-	cliexec.Emit(logger, stream.Event{Kind: stream.KindStart},
-		[]string{cliexec.Line(logger, "[start] op=%s model=%s prompt_chars=%d", op, model, len(opts.Prompt))})
+	line := cliexec.Line(logger, "[start] op=%s model=%s prompt_chars=%d", op, model, len(opts.Prompt))
+	if len(opts.MCPServers) > 0 {
+		// Names only: the configurations may carry secrets.
+		line += " mcp_servers=" + strings.Join(mcpServerNames(opts.MCPServers), ",")
+	}
+	cliexec.Emit(logger, stream.Event{Kind: stream.KindStart}, []string{line})
 }
 
 // logUsage writes one greppable [usage] line per call (the logger's prefix is "[codex]" or
