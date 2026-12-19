@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.1] - 2026-12-19
+
+### Fixed
+- `jsonschema` resolved embedded struct fields by declaration order, the last field declared with a JSON name winning, so a schema could describe another field than the one `encoding/json` decodes into, in both dialects and so for `RunStructured` and `SendStructured` on Claude and Codex. It now resolves them as `encoding/json` does: the shallowest field wins whatever the order (an outer `Note string ,omitempty` declared before an embedded `Note int` is an optional string, no longer a required integer), at the same depth a single tagged field wins over untagged ones, and any other tie leaves the name out of the schema, as `encoding/json` drops it. Each field is required, or nullable in the strict dialect, by its own tag. Types without such conflicts get the same schemas as before
+- A struct embedding itself (`type Node struct{ *Node; X int }`, or two structs embedding each other through pointers) overflowed the stack; each embedded struct type is now walked once, as in `encoding/json`
+- A field reached through an embedded pointer to an unexported struct type is left out (it still shadows deeper fields), as `json.Unmarshal` can't set it; an unexported embedded struct with a tag name (``inner `json:"in"` ``) is now its one property, as `encoding/json` encodes and decodes it; a tag name `encoding/json` rejects falls back to the Go field name; and `,string` on a slice, struct or other non-scalar, which `encoding/json` ignores, no longer turns the field into a string
+- Tests: each embedded-field case in both dialects, its properties checked against what `json.Unmarshal` fills in (outer field before and after the embedded one, a same-depth conflict, tagged over untagged, shadowing through two levels, a named embedded struct, self-embedding, an embedded pointer to an unexported struct, a struct embedded twice), and a pin of today's schemas for a type without conflicts
+
 ## [0.21.0] - 2026-12-19
 
 ### Added
@@ -239,6 +247,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.21.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.19.0...v0.20.0

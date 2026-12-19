@@ -282,7 +282,7 @@ data, err  := jsonschema.FromTypeJSONFor(jsonschema.DialectOpenAIStrict, Triage{
 data, err  := jsonschema.FromTypeJSONFor(aclio.SchemaDialect(provider), Triage{})  // whichever the provider takes
 ```
 
-Follows `encoding/json` semantics: tag names, `-` skips, `,string` becomes a string, anonymous embedded structs are flattened, unexported fields ignored. Extras:
+Follows `encoding/json` semantics: tag names, `-` skips, `,string` on a scalar becomes a string, anonymous embedded structs are flattened, unexported fields ignored, and a name several fields share resolves as `encoding/json` resolves it (the shallowest field wins, then a single tagged one; any other tie leaves the name out), so the schema describes exactly the fields `json.Unmarshal` fills in. Extras:
 
 - fields **without** `omitempty` land in `required` (in the Claude dialect; see [Dialects](#dialects) for strict)
 - every object gets `additionalProperties: false`
