@@ -34,6 +34,10 @@ type RunResult struct {
 	// returns (see streamFailure): turn.failed's message, the last error
 	// event's that isn't a retry notice.
 	turnFailed, streamError string
+	// turnStarted is whether the stream reached turn.started. Codex writes
+	// the turn's task_started to the session file before it reports it, so
+	// a failed resumed run that didn't reach it has no turn of its own there.
+	turnStarted bool
 }
 
 // Usage mirrors the `usage` block on Codex's turn.completed event, and on its

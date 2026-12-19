@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -271,29 +272,94 @@ func addUsage(a, b Usage) Usage {
 	}
 }
 
+// priorFile is a resumed thread's session file and its size before the run
+// (see statPrior); the zero value is no file.
+type priorFile struct {
+	path string
+	size int64
+}
+
+// statPrior records the path and size of the session file of the thread opts
+// resumes, before the CLI starts, so a failed run's pricing can tell its own
+// turn from the previous run's (see priceRun). It finds the session file and
+// stats it, without reading it. It is the zero priorFile for a new thread, an
+// --ephemeral run, or when the file can't be found.
+func statPrior(absDir string, opts RunOpts) priorFile {
+	if opts.Ephemeral || opts.ResumeSessionID == "" {
+		return priorFile{}
+	}
+	path, err := sessionPath(absDir, opts, opts.ResumeSessionID)
+	if err != nil {
+		return priorFile{}
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return priorFile{}
+	}
+	return priorFile{path: path, size: fi.Size()}
+}
+
+// startedAfter reports whether the session file at path holds a task_started
+// event after its first size bytes, that is, a turn begun since the file had
+// that size. A file that can't be read, or is shorter than size, has none.
+func startedAfter(path string, size int64) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if _, err := f.Seek(size, io.SeekStart); err != nil {
+		return false
+	}
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 1<<20), maxRolloutLine)
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if !bytes.Contains(line, []byte(`"task_started"`)) {
+			continue
+		}
+		var l rolloutLine
+		if json.Unmarshal(line, &l) == nil && l.Type == "event_msg" && l.Payload.Type == "task_started" {
+			return true
+		}
+	}
+	return false
+}
+
+// sessionPath finds threadID's session file in the sessions directory
+// opts.Env names (see SessionsDir), a relative one taken from absDir.
+func sessionPath(absDir string, opts RunOpts, threadID string) (string, error) {
+	dir, err := SessionsDir(opts.Env)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(absDir, dir)
+	}
+	return SessionFile(dir, threadID)
+}
+
 // priceRun replaces result's usage, taken from the stream's turn.completed
 // (a resumed thread's running total), with the run's own from its session
 // file, and prices it. A response naming no model is priced as opts.Model
 // when that is set. When the run is --ephemeral, or its session file or the
 // file's last turn can't be found or read, result is left as it is: the
-// stream's usage, and no cost.
-func priceRun(absDir string, opts RunOpts, result *RunResult) {
+// stream's usage, and no cost. So it is when prior names the same file and
+// the file holds no turn started after the size prior recorded: its last turn
+// is then an earlier run's, not this one's.
+func priceRun(absDir string, opts RunOpts, result *RunResult, prior priorFile) {
 	if opts.Ephemeral || result == nil || result.ThreadID == "" {
 		return
 	}
-	dir, err := SessionsDir(opts.Env)
-	if err != nil {
-		return
-	}
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(absDir, dir)
-	}
-	path, err := SessionFile(dir, result.ThreadID)
+	path, err := sessionPath(absDir, opts, result.ThreadID)
 	if err != nil {
 		return
 	}
 	responses, err := LastTurn(path)
 	if err != nil || len(responses) == 0 {
+		return
+	}
+	if prior.path == path && !startedAfter(path, prior.size) {
 		return
 	}
 	for i := range responses {

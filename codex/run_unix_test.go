@@ -110,6 +110,90 @@ func TestRunStructuredFailureKeepsResult(t *testing.T) {
 	}
 }
 
+// A resumed run that fails before its own turn starts made no response: the
+// session file's last turn is the previous run's, so it gets no usage, no
+// cost and no [usage] line.
+func TestRunFailedResumeBeforeTurn(t *testing.T) {
+	for name, lines := range map[string][]string{
+		// The stream never reached turn.started.
+		"no turn.started": {`{"type":"thread.started","thread_id":"` + fixtureThread + `"}`},
+		// It did, but the session file got no task_started of its own.
+		"no task_started": {`{"type":"thread.started","thread_id":"` + fixtureThread + `"}`, `{"type":"turn.started"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fakeCodexExit(t, "Error: stream disconnected\n", 1, lines...)
+			home := t.TempDir()
+			writeSession(t, filepath.Join(home, "sessions"), "resumed.jsonl", "rollout-2026-12-19T10-00-00-"+fixtureThread+".jsonl")
+
+			var log bytes.Buffer
+			_, result, err := Run(t.TempDir(), RunOpts{
+				Prompt:          "hi",
+				ResumeSessionID: fixtureThread,
+				Env:             []string{"CODEX_HOME=" + home},
+				LogWriter:       &log,
+				Stderr:          &bytes.Buffer{},
+			})
+			if err == nil || err.Error() != "codex: exit status 1: Error: stream disconnected" {
+				t.Fatalf("err = %v", err)
+			}
+			if result == nil || result.ThreadID != fixtureThread || result.Usage != (Usage{}) || result.CostUSD != 0 || result.Model != "" {
+				t.Errorf("result = %+v, want the thread and no usage or cost", result)
+			}
+			if strings.Contains(log.String(), "[usage]") {
+				t.Errorf("log = %q, want no [usage] line", log.String())
+			}
+		})
+	}
+}
+
+// A resumed run that fails after its turn started is priced for the
+// responses its turn wrote to the session file, not the previous turn's.
+func TestRunFailedResumeAfterTurn(t *testing.T) {
+	fakeCodexExit(t, "", 1, failedStream...)
+	home := t.TempDir()
+	session := writeSession(t, filepath.Join(home, "sessions"), "resumed.jsonl", "rollout-2026-12-19T10-00-00-"+fixtureThread+".jsonl")
+
+	// Wrap the fake to append this run's turn to the session file while it
+	// runs, as Codex does: a task_started and one response.
+	turn := `{"timestamp":"2026-12-19T10:10:00.000Z","ordinal":9,"type":"event_msg","payload":{"type":"task_started","turn_id":"019b3a60-0000-7000-8000-000000000009"}}` + "\n" +
+		`{"timestamp":"2026-12-19T10:10:02.000Z","ordinal":10,"type":"token_usage_record","payload":{"thread_id":"` + fixtureThread + `","turn_id":"019b3a60-0000-7000-8000-000000000009","root_turn_id":"019b3a60-0000-7000-8000-000000000009","model":"gpt-6.3-astra","usage":{"input_tokens":20000,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":100,"reasoning_output_tokens":0}}}` + "\n"
+	turnFile := filepath.Join(t.TempDir(), "turn.jsonl")
+	if err := os.WriteFile(turnFile, []byte(turn), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Dir(lookPath(t, "codex"))
+	if err := os.Rename(filepath.Join(bin, "codex"), filepath.Join(bin, "codex-real")); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := "#!/bin/sh\ncat '" + turnFile + "' >> '" + session + "'\nexec '" + filepath.Join(bin, "codex-real") + "'\n"
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(wrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var log bytes.Buffer
+	_, result, err := Run(t.TempDir(), RunOpts{
+		Prompt:          "hi",
+		ResumeSessionID: fixtureThread,
+		Env:             []string{"CODEX_HOME=" + home},
+		LogWriter:       &log,
+		Stderr:          &bytes.Buffer{},
+	})
+	if err == nil || !strings.Contains(err.Error(), "invalid_api_key") {
+		t.Fatalf("err = %v", err)
+	}
+	price, ok := PriceOf("gpt-6.3-astra")
+	if !ok {
+		t.Fatal("no price for gpt-6.3-astra")
+	}
+	wantUsage := Usage{InputTokens: 20000, OutputTokens: 100}
+	if result == nil || result.Usage != wantUsage || !near(result.CostUSD, Cost(price, wantUsage)) || result.Model != "gpt-6.3-astra" {
+		t.Errorf("result = %+v, want usage %+v", result, wantUsage)
+	}
+	if !strings.Contains(log.String(), "[usage] op=unnamed in=20000 out=100 ") {
+		t.Errorf("log = %q, want this turn's [usage] line", log.String())
+	}
+}
+
 // fakeCodex puts an executable named codex first on PATH that discards its
 // stdin and prints lines, standing in for the real CLI.
 func fakeCodex(t *testing.T, lines ...string) {
