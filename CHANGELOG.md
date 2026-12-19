@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.2] - 2026-12-19
+
+### Fixed
+- A Claude session forking a conversation (`ResumeID` with `ClaudeOpts.ForkSession`) could write into the conversation it was asked to fork: when its claude process died before the fork's first result, the new process resumed `ResumeID` without `--fork-session` and the turn went into the caller's conversation, which `SessionID` then reported. This happened on the automatic retry and on the next `Send` after a first turn that failed without a result. The session now forks `ResumeID` again (`--resume <ResumeID> --fork-session`) on every new process until a turn has reported the fork's own id, and resumes that fork after it. A fork whose process died first is abandoned and the turn sent on a new fork
+- Tests: with a fake `claude` recording each start's arguments, a forked session whose process dies on the first turn, dies after the first turn, and fails its first turn twice
+
 ## [0.21.1] - 2026-12-19
 
 ### Fixed
@@ -247,6 +253,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.21.2]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.21.1...v0.21.2
 [0.21.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.20.0...v0.20.1

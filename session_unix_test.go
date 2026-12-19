@@ -3,12 +3,16 @@
 package aclio
 
 import (
+	"errors"
 	"io"
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/agenticcliorchestra/aclio-go/claude"
 )
 
 // fakeClaude puts a `claude` first on PATH that answers each user message
@@ -72,6 +76,150 @@ func TestClaudeSessionResumesAfterCrash(t *testing.T) {
 	}
 	if _, err := Send(s, "go"); err == nil {
 		t.Fatal("Send after CloseSession: want error")
+	}
+}
+
+// fakeForkClaude puts a `claude` first on PATH that appends each start's
+// arguments as one line to starts.txt and answers each user message with a
+// result from the session id "FORK" — except the crashAt-th user message of a
+// process, on which the first `crashes` processes to reach it exit 1
+// (simulating a crash) before any result.
+func fakeForkClaude(t *testing.T, crashAt, crashes int) string {
+	t.Helper()
+	dir := t.TempDir()
+	script := `#!/bin/sh
+echo "$*" >> '` + dir + `/starts.txt'
+n=0
+while IFS= read -r line; do
+  case "$line" in *'"type":"user"'*)
+    n=$((n+1))
+    if [ $n -eq ` + strconv.Itoa(crashAt) + ` ] && [ "$(cat '` + dir + `/crashed' 2>/dev/null | wc -l)" -lt ` + strconv.Itoa(crashes) + ` ]; then
+      echo x >> '` + dir + `/crashed'; exit 1
+    fi
+    printf '{"type":"result","subtype":"success","session_id":"FORK","total_cost_usd":0.0%d,"usage":{"input_tokens":1,"output_tokens":1},"result":"ok"}\n' "$n" ;;
+  esac
+done
+`
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
+}
+
+// forkStarts returns the recorded starts of fakeForkClaude: whether each
+// forked, and the session it resumed.
+func forkStarts(t *testing.T, dir string) (forks []bool, resumes []string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "starts.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		args := strings.Fields(line)
+		fork, resume := false, ""
+		for i, a := range args {
+			switch {
+			case a == "--fork-session":
+				fork = true
+			case a == "--resume" && i+1 < len(args):
+				resume = args[i+1]
+			}
+		}
+		forks = append(forks, fork)
+		resumes = append(resumes, resume)
+	}
+	return forks, resumes
+}
+
+// A forked session whose process dies before the fork's first result forks
+// the caller's conversation again: it never resumes it without
+// --fork-session, which would write the turn into it.
+func TestClaudeSessionForkRestartBeforeFirstResult(t *testing.T) {
+	dir := fakeForkClaude(t, 1, 1)
+	s, err := StartSession(Request{Provider: Claude, Dir: t.TempDir(), LogWriter: io.Discard,
+		ResumeID: "ORIG", ClaudeOpts: &claude.RunOpts{ForkSession: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseSession(s)
+
+	if _, err := Send(s, "die"); err != nil {
+		t.Fatalf("first turn: %v", err)
+	}
+	if _, err := Send(s, "go"); err != nil {
+		t.Fatalf("second turn: %v", err)
+	}
+	forks, resumes := forkStarts(t, dir)
+	if len(forks) != 2 {
+		t.Fatalf("starts: forks = %v, resumes = %q; want 2 starts", forks, resumes)
+	}
+	for i := range forks {
+		if resumes[i] != "ORIG" || !forks[i] {
+			t.Errorf("start %d: --resume %q, --fork-session %v; want --resume ORIG --fork-session", i+1, resumes[i], forks[i])
+		}
+	}
+	if got := SessionID(s); got != "FORK" {
+		t.Errorf("SessionID = %q, want FORK", got)
+	}
+}
+
+// A forked session whose process dies after the fork's first result resumes
+// the fork, without forking again.
+func TestClaudeSessionForkRestartAfterFirstResult(t *testing.T) {
+	dir := fakeForkClaude(t, 2, 1)
+	s, err := StartSession(Request{Provider: Claude, Dir: t.TempDir(), LogWriter: io.Discard,
+		ResumeID: "ORIG", ClaudeOpts: &claude.RunOpts{ForkSession: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseSession(s)
+
+	for i := 0; i < 2; i++ {
+		if _, err := Send(s, "go"); err != nil {
+			t.Fatalf("turn %d: %v", i+1, err)
+		}
+	}
+	forks, resumes := forkStarts(t, dir)
+	if len(forks) != 2 || resumes[0] != "ORIG" || !forks[0] || resumes[1] != "FORK" || forks[1] {
+		t.Errorf("starts: forks = %v, resumes = %q; want --resume ORIG --fork-session, then --resume FORK", forks, resumes)
+	}
+	if got := SessionID(s); got != "FORK" {
+		t.Errorf("SessionID = %q, want FORK", got)
+	}
+}
+
+// A forked session whose first turn fails without a result, its one retry
+// dying too, forks the caller's conversation again on the next turn.
+func TestClaudeSessionForkNextTurnAfterFailedFirstTurn(t *testing.T) {
+	dir := fakeForkClaude(t, 1, 2)
+	s, err := StartSession(Request{Provider: Claude, Dir: t.TempDir(), LogWriter: io.Discard,
+		ResumeID: "ORIG", ClaudeOpts: &claude.RunOpts{ForkSession: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseSession(s)
+
+	if _, err := Send(s, "die"); !errors.Is(err, ErrSessionEnded) {
+		t.Fatalf("first turn: err = %v, want ErrSessionEnded", err)
+	}
+	if got := SessionID(s); got != "ORIG" {
+		t.Errorf("SessionID after the failed turn = %q, want ORIG", got)
+	}
+	if _, err := Send(s, "go"); err != nil {
+		t.Fatalf("second turn: %v", err)
+	}
+	forks, resumes := forkStarts(t, dir)
+	if len(forks) != 3 {
+		t.Fatalf("starts: forks = %v, resumes = %q; want 3 starts", forks, resumes)
+	}
+	for i := range forks {
+		if resumes[i] != "ORIG" || !forks[i] {
+			t.Errorf("start %d: --resume %q, --fork-session %v; want --resume ORIG --fork-session", i+1, resumes[i], forks[i])
+		}
+	}
+	if got := SessionID(s); got != "FORK" {
+		t.Errorf("SessionID = %q, want FORK", got)
 	}
 }
 
