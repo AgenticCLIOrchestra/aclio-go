@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - `codex.RunOpts.ResumeSessionID` (and so `aclio.Request.ResumeID` on Codex, and a Codex session's thread id) went into `codex exec resume <id>` unchecked, so a value starting with `-` was parsed as a flag: `--last` resumed the newest session instead of the one asked for, and a global flag such as `--dangerously-bypass-approvals-and-sandbox` was applied, Codex then taking the stdin `-` as the id, finding no such thread and silently starting a new, unsandboxed one. The id (Codex takes a thread id or a thread name there, and both still work) must now not start with a dash or contain a control character, either being `invalid resume session id: "<id>"` before the CLI starts, from `codex.Run` and `RunStructured`, and `aclio.Run`, `RunStructured`, `Send` and `SendStructured`. A well-formed id Codex doesn't know still starts a new thread, as before
 - Tests: `TestBuildArgsResumeID` (refuses `--last`, `-x`, `-`, the bypass flag and control characters; accepts a real thread id and names such as `fix login`), and root-package `TestCodexBadResumeID` with a fake `codex`, checking `Run` and a session's `Send` fail without starting it
+
 ## [0.22.0] - 2026-12-19
 
 ### Fixed
