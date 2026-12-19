@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.2] - 2026-12-19
+
+### Fixed
+- Resuming a sandboxed Codex run passes `--sandbox <mode>` before the `resume <id>` subcommand, where Codex accepts it and applies it to the resumed thread, instead of the `-c sandbox_mode="<mode>"` override 0.18.0 passed after it. Left empty, the thread keeps its own sandbox
+- `TestBuildArgs` expects `--sandbox` before `resume`; `TestBuildArgsSandboxNoResume` covers a fresh run
+
 ## [0.18.1] - 2026-12-19
 
 ### Added
@@ -24,7 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `aclio.Result.InputTokens` for a Codex run leaves out the cached and cache-write tokens Codex counts in its `input_tokens`, as Claude's does, so sums across providers compare; it was Codex's `input_tokens` as is. `codex.Usage.InputTokens` stays as Codex reports it
 
 ### Fixed
-- A resumed Codex run with `RunOpts.Sandbox` (`aclio.Request.CodexOpts.Sandbox`) set failed with exit status 2, since `codex exec resume` has no `--sandbox` flag: a resume now passes the sandbox as `-c sandbox_mode="<mode>"`. This broke the second turn of every Codex `aclio` session with a sandbox
 
 ## [0.17.1] - 2026-12-13
 
@@ -211,6 +216,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.18.2]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.18.1...v0.18.2
 [0.18.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.17.0...v0.17.1

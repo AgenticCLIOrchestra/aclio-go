@@ -53,8 +53,10 @@ type RunOpts struct {
 	// OutputSchema is a JSON Schema (as a string) constraining the agent's
 	// final message; it is written to a temp file for --output-schema.
 	OutputSchema string `json:"output_schema"`
-	// Sandbox maps to -s/--sandbox (on a resume, which has no such flag, to
-	// -c sandbox_mode="<mode>"); empty leaves Codex on its configured default.
+	// Sandbox maps to --sandbox, placed before the resume subcommand (which
+	// has no --sandbox of its own) so it also applies to a resumed thread;
+	// empty leaves Codex on its configured default (on resume, the thread's
+	// own).
 	Sandbox SandboxMode `json:"sandbox"`
 	// ResumeSessionID continues a prior session (`codex exec resume <id>`).
 	ResumeSessionID string `json:"resume_session_id"`
@@ -160,20 +162,17 @@ func buildArgs(opts RunOpts, schemaPath string) ([]string, error) {
 	}
 
 	args := []string{"exec", "--json"}
+	if opts.Sandbox != "" {
+		// --sandbox is a root option of `codex exec`, not of its `resume`
+		// subcommand, so it comes before `resume <id>`; Codex then applies it
+		// to the resumed thread too.
+		args = append(args, "--sandbox", string(opts.Sandbox))
+	}
 	if opts.ResumeSessionID != "" {
 		args = append(args, "resume", opts.ResumeSessionID)
 	}
 	if opts.Model != "" {
 		args = append(args, "--model", opts.Model)
-	}
-	if opts.Sandbox != "" {
-		if opts.ResumeSessionID != "" {
-			// `codex exec resume` has no --sandbox flag, but takes the
-			// global -c/--config override Codex expresses it as.
-			args = append(args, "-c", `sandbox_mode="`+string(opts.Sandbox)+`"`)
-		} else {
-			args = append(args, "--sandbox", string(opts.Sandbox))
-		}
 	}
 	if opts.SkipGitRepoCheck {
 		args = append(args, "--skip-git-repo-check")

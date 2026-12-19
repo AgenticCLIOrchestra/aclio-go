@@ -104,8 +104,7 @@ func TestCodexOptsMapping(t *testing.T) {
 }
 
 // A Codex session's later turns resume the thread with the session's sandbox
-// kept, so they reach codex's resume path (which passes the sandbox as a
-// config override, since `codex exec resume` has no --sandbox).
+// kept (codex passes it as --sandbox before the resume subcommand).
 func TestCodexSessionResumesWithSandbox(t *testing.T) {
 	s, err := StartSession(Request{
 		Provider:  Codex,

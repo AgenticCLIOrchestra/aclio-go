@@ -21,10 +21,9 @@ func TestBuildArgs(t *testing.T) {
 
 	want := []string{
 		"exec", "--json",
+		"--sandbox", "read-only",
 		"resume", "abc-123",
 		"--model", "gpt-5.5-codex",
-		// `codex exec resume` has no --sandbox flag.
-		"-c", `sandbox_mode="read-only"`,
 		"--skip-git-repo-check",
 		"--ephemeral",
 		"--output-schema", "/tmp/schema.json",
@@ -35,13 +34,24 @@ func TestBuildArgs(t *testing.T) {
 	}
 }
 
-// A new run's sandbox is the --sandbox flag, which only `codex exec` has.
-func TestBuildArgsSandboxWithoutResume(t *testing.T) {
-	args, err := buildArgs(RunOpts{Prompt: "hi", Sandbox: SandboxWorkspaceWrite}, "")
+// A fresh run (no resume) passes the sandbox as --sandbox too.
+func TestBuildArgsSandboxNoResume(t *testing.T) {
+	args, err := buildArgs(RunOpts{
+		Prompt:           "do the thing",
+		Model:            "gpt-5.5-codex",
+		Sandbox:          SandboxReadOnly,
+		SkipGitRepoCheck: true,
+	}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"exec", "--json", "--sandbox", "workspace-write", "--", "-"}
+	want := []string{
+		"exec", "--json",
+		"--sandbox", "read-only",
+		"--model", "gpt-5.5-codex",
+		"--skip-git-repo-check",
+		"--", "-",
+	}
 	if !slices.Equal(args, want) {
 		t.Errorf("buildArgs = %v, want %v", args, want)
 	}
