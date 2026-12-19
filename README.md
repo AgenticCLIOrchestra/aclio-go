@@ -107,7 +107,7 @@ When you need full control, drop to the provider package directly — the root l
 out, err := claude.Run("/abs/workdir", claude.RunOpts{
     Name:            "triage",                                 // label for the [claude] [cache] log line
     Prompt:          "Summarize the open TODOs in this repo.", // fed via stdin, so size is a non-issue
-    ModelID:         claude.Sonnet,                            // alias, or a pinned ID like claude.Opus48
+    ModelID:         claude.Sonnet,                            // alias, or a pinned ID like claude.Opus55
     AllowedTools:    []string{"Read", "Grep", "Bash(git log:*)"}, // repeated --allowedTools flags
     DisallowedTools: []string{"Bash(git log)"},                // deny rules beat allow rules
     MaxTurns:        10,                                       // 0 = the CLI's default, unlimited

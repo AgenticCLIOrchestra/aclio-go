@@ -15,6 +15,7 @@ import (
 func TestIsValidModel(t *testing.T) {
 	valid := []Model{
 		Default, Opus, Sonnet, Haiku, OpusPlan,
+		Fable52, Opus55, Sonnet55, Haiku55,
 		Fable5, Opus48, Sonnet5, Haiku45,
 		"claude-sonnet-4-6", "claude-opus-4-8[1m]", "claude-2.1",
 	}
@@ -30,6 +31,27 @@ func TestIsValidModel(t *testing.T) {
 	for _, m := range invalid {
 		if IsValidModel(m) {
 			t.Errorf("IsValidModel(%q) = true, want false", m)
+		}
+	}
+}
+
+func TestPinnedModelIDs(t *testing.T) {
+	tests := []struct {
+		got  Model
+		want string
+	}{
+		{Fable52, "claude-fable-5-2"},
+		{Opus55, "claude-opus-5-5"},
+		{Sonnet55, "claude-sonnet-5-5"},
+		{Haiku55, "claude-haiku-5-5"},
+		{Fable5, "claude-fable-5"},
+		{Opus48, "claude-opus-4-8"},
+		{Sonnet5, "claude-sonnet-5"},
+		{Haiku45, "claude-haiku-4-5-20251001"},
+	}
+	for _, tt := range tests {
+		if string(tt.got) != tt.want {
+			t.Errorf("pinned model = %q, want %q", tt.got, tt.want)
 		}
 	}
 }

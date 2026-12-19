@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2026-12-19
+
+### Added
+- `claude` constants pinning the current model IDs: `Fable52` (`claude-fable-5-2`, Claude Code v2.1.321+), `Opus55` (`claude-opus-5-5`, v2.1.280+), `Sonnet55` (`claude-sonnet-5-5`, v2.1.284+) and `Haiku55` (`claude-haiku-5-5`, v2.1.293+). The previous ones (`Fable5`, `Opus48`, `Sonnet5`, `Haiku45`) stay, unchanged, as those models are still served. The README example now names `claude.Opus55`
+- Tests: every pinned constant's ID, and the new constants in `IsValidModel`
+
 ## [0.24.5] - 2026-12-19
 
 ### Fixed
@@ -347,6 +353,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.25.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.5...v0.25.0
 [0.24.5]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.4...v0.24.5
 [0.24.4]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.3...v0.24.4
 [0.24.3]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.2...v0.24.3

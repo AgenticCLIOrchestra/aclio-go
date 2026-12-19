@@ -17,7 +17,16 @@ const (
 	Haiku    Model = "haiku"
 	OpusPlan Model = "opusplan"
 
-	// Pinned model IDs, current as of 2026-07.
+	// Pinned model IDs, current as of 2026-12. They need Claude Code
+	// v2.1.321+ (Fable 5.2), v2.1.280+ (Opus 5.5), v2.1.284+ (Sonnet 5.5)
+	// and v2.1.293+ (Haiku 5.5).
+	Fable52  Model = "claude-fable-5-2"
+	Opus55   Model = "claude-opus-5-5"
+	Sonnet55 Model = "claude-sonnet-5-5"
+	Haiku55  Model = "claude-haiku-5-5"
+
+	// Pinned model IDs of the previous generation (current as of 2026-07),
+	// still served.
 	Fable5  Model = "claude-fable-5"
 	Opus48  Model = "claude-opus-4-8"
 	Sonnet5 Model = "claude-sonnet-5"
