@@ -36,8 +36,9 @@ while IFS= read -r line; do
   case "$line" in *'"type":"user"'*)
     cost=$((cost+1))
     so=
-    [ $schema = yes ] && so=',"structured_output":{"ok":true}'
-    printf '{"type":"result","subtype":"success","session_id":"conv","result":"plain answer","total_cost_usd":0.0%d,"usage":{"input_tokens":1,"output_tokens":1}%s}\n' "$cost" "$so" ;;
+    text='plain answer'
+    [ $schema = yes ] && so=',"structured_output":{"ok":true}' && text='{\"ok\":true}'
+    printf '{"type":"result","subtype":"success","session_id":"conv","result":"%s","total_cost_usd":0.0%d,"usage":{"input_tokens":1,"output_tokens":1}%s}\n' "$text" "$cost" "$so" ;;
   esac
 done
 echo "$cost" > '` + dir + `/cost'
@@ -87,7 +88,11 @@ func TestSendStructuredAfterSendClaude(t *testing.T) {
 		if math.Abs(res.CostUSD-0.01) > 1e-9 {
 			t.Errorf("turn %d: CostUSD = %v, want the turn's own 0.01", i+1, res.CostUSD)
 		}
-		if res.Text != "plain answer" || res.SessionID != "conv" {
+		wantText := "plain answer"
+		if i >= 2 { // the schema is fixed from turn 3: the CLI's result is the JSON, Send's too
+			wantText = `{"ok":true}`
+		}
+		if res.Text != wantText || res.SessionID != "conv" {
 			t.Errorf("turn %d: %+v", i+1, res)
 		}
 	}

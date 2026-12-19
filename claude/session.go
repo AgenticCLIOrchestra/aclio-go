@@ -443,9 +443,18 @@ func SessionID(s *Session) string {
 // takes too long. It returns once the CLI has exited, its MCP config file
 // (RunOpts.MCPServers) removed. Calling it again is harmless.
 func Close(s *Session) error {
+	_, err := CloseReport(s)
+	return err
+}
+
+// CloseReport is Close that also reports whether the CLI exited by itself
+// (clean): false when it had to be signalled, in which case it never got to
+// save the session's totals. The error is Close's.
+func CloseReport(s *Session) (clean bool, err error) {
 	defer s.removeMCPConfig()
 	if killed := cliexec.Shutdown(s.pipe, closePatience); killed {
-		return nil
+		return false, nil
 	}
-	return cliexec.ExitErr(s.pipe)
+	err = cliexec.ExitErr(s.pipe)
+	return err == nil, err
 }

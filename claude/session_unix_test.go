@@ -334,3 +334,26 @@ func TestSessionMCPConfigRemovedWhenCLIDies(t *testing.T) {
 		t.Errorf("config file still there after the CLI died (stat: %v)", err)
 	}
 }
+
+// CloseReport says a CLI that exits when stdin closes exited cleanly, and one
+// that has to be signalled did not.
+func TestCloseReport(t *testing.T) {
+	fakeSessionCLI(t)
+	s := startFake(t, &bytes.Buffer{})
+	if clean, err := CloseReport(s); !clean || err != nil {
+		t.Errorf("idle close: clean = %v, err = %v", clean, err)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	old := closePatience
+	closePatience = 100 * time.Millisecond
+	defer func() { closePatience = old }()
+	s = startFake(t, &bytes.Buffer{})
+	if clean, err := CloseReport(s); clean || err != nil {
+		t.Errorf("stuck close: clean = %v, err = %v, want not clean (signalled)", clean, err)
+	}
+}

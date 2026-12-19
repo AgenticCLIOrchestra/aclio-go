@@ -117,7 +117,9 @@ func SendStructured[T any](s *Session, prompt string) (T, Result, error) {
 			// The running claude process has no schema, and a running process
 			// can't be given one: end it, normally, so that the CLI saves the
 			// session's totals for the next process to restore.
-			if err := claude.Close(cs); err == nil && s.last != nil {
+			// Only a process that exited by itself saved them; one that had
+			// to be signalled did not.
+			if clean, _ := claude.CloseReport(cs); clean && s.last != nil {
 				saved := *s.last
 				s.saved = &saved
 			}
