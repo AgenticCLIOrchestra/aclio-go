@@ -25,7 +25,8 @@ type RunResult struct {
 	// JSON as printed.
 	StructuredOutput map[string]any `json:"structured_output"`
 	// StructuredOutputRaw is structured_output exactly as the CLI printed
-	// it, filled in by ParseResult; empty when the result has none.
+	// it, filled in by ParseResult: empty when the result has no
+	// structured_output key, the literal `null` when the CLI printed null.
 	StructuredOutputRaw json.RawMessage `json:"-"`
 	Usage               Usage           `json:"usage"`
 	UUID                string          `json:"uuid"`
