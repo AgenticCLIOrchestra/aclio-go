@@ -104,7 +104,8 @@ type Request struct {
 	Dir      string
 	Prompt   string
 	// Model is the provider model string (Claude alias/ID, or Codex model
-	// name). Empty leaves each provider on its default.
+	// name; string(claude.Sonnet) or string(codex.GPT63Astra), say). Empty
+	// leaves each provider on its default.
 	Model string
 	// JSONSchema constrains structured output. Usually left empty and filled
 	// by RunStructured from the result type, in the provider's dialect (see
@@ -491,7 +492,7 @@ func codexOpts(req Request) codex.RunOpts {
 		Prompt:              req.Prompt,
 		OutputSchema:        req.JSONSchema,
 		Name:                req.Name,
-		Model:               req.Model,
+		Model:               codex.Model(req.Model),
 		Stream:              req.Stream,
 		ResumeSessionID:     req.ResumeID,
 		LogWriter:           req.LogWriter,

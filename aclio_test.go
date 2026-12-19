@@ -81,7 +81,7 @@ func TestCodexOptsMapping(t *testing.T) {
 	opts := codexOpts(Request{
 		Provider:   Codex,
 		Prompt:     "hi",
-		Model:      "gpt-5.5-codex",
+		Model:      "gpt-6.3-astra",
 		JSONSchema: `{"type":"object"}`,
 		ResumeID:   "thread-1",
 		Name:       "op",
@@ -93,7 +93,7 @@ func TestCodexOptsMapping(t *testing.T) {
 		},
 	})
 
-	if opts.Prompt != "hi" || opts.Model != "gpt-5.5-codex" || opts.ResumeSessionID != "thread-1" {
+	if opts.Prompt != "hi" || opts.Model != "gpt-6.3-astra" || opts.ResumeSessionID != "thread-1" {
 		t.Errorf("shared fields not taken from Request: %+v", opts)
 	}
 	if opts.OutputSchema != `{"type":"object"}` || opts.Name != "op" {

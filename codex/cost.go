@@ -364,7 +364,7 @@ func priceRun(absDir string, opts RunOpts, result *RunResult, prior priorFile) {
 	}
 	for i := range responses {
 		if responses[i].Model == "" {
-			responses[i].Model = opts.Model
+			responses[i].Model = string(opts.Model)
 		}
 	}
 	p := PriceResponses(responses)
