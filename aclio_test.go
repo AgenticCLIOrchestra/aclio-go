@@ -51,6 +51,31 @@ func TestClaudeOptsDefaultModel(t *testing.T) {
 	}
 }
 
+// A Codex result carries the run's cost, and its input tokens leave out the
+// cached and cache-write tokens Codex counts in them, as Claude's do.
+func TestCodexResultMapping(t *testing.T) {
+	got := codexResult(&codex.RunResult{
+		ThreadID:  "th-1",
+		FinalText: "done",
+		Usage: codex.Usage{
+			InputTokens: 14000, CachedInputTokens: 13824, CacheWriteInputTokens: 100,
+			OutputTokens: 20, ReasoningOutputTokens: 8,
+		},
+		CostUSD: 0.0123,
+	})
+	want := Result{
+		Provider: Codex, Text: "done", SessionID: "th-1", CostUSD: 0.0123,
+		InputTokens: 76, OutputTokens: 20, CachedTokens: 13824, CacheCreationTokens: 100,
+	}
+	if got != want {
+		t.Errorf("codexResult =\n  %+v\nwant\n  %+v", got, want)
+	}
+	// Cached tokens over the input (never from Codex) don't go negative.
+	if r := codexResult(&codex.RunResult{Usage: codex.Usage{InputTokens: 5, CachedInputTokens: 9}}); r.InputTokens != 0 {
+		t.Errorf("InputTokens = %d, want 0", r.InputTokens)
+	}
+}
+
 func TestCodexOptsMapping(t *testing.T) {
 	opts := codexOpts(Request{
 		Provider:   Codex,

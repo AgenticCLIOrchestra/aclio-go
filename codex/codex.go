@@ -8,6 +8,7 @@
 package codex
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -52,7 +53,8 @@ type RunOpts struct {
 	// OutputSchema is a JSON Schema (as a string) constraining the agent's
 	// final message; it is written to a temp file for --output-schema.
 	OutputSchema string `json:"output_schema"`
-	// Sandbox maps to -s/--sandbox; empty leaves Codex on its configured default.
+	// Sandbox maps to -s/--sandbox (on a resume, which has no such flag, to
+	// -c sandbox_mode="<mode>"); empty leaves Codex on its configured default.
 	Sandbox SandboxMode `json:"sandbox"`
 	// ResumeSessionID continues a prior session (`codex exec resume <id>`).
 	ResumeSessionID string `json:"resume_session_id"`
@@ -60,6 +62,8 @@ type RunOpts struct {
 	// git repository.
 	SkipGitRepoCheck bool `json:"skip_git_repo_check"`
 	// Ephemeral maps to --ephemeral (don't persist session files to disk).
+	// Without a session file, the run's cost can't be worked out: the
+	// result's CostUSD is zero and its Usage the stream's (see RunResult).
 	Ephemeral bool `json:"ephemeral"`
 	// Stream, when true, logs each JSONL event live as a [codex] line. Events
 	// are parsed either way; this only controls log verbosity.
@@ -93,7 +97,8 @@ type RunOpts struct {
 }
 
 // Run invokes `codex exec` in absDir and returns the agent's final message
-// text alongside a RunResult (thread/session id, token usage).
+// text alongside a RunResult (thread/session id, the run's own token usage and
+// its cost, both from the thread's session file; see RunResult).
 //
 // If SIGINT/SIGTERM arrives while the CLI runs, Run reaps the detached child
 // and returns an error wrapping ErrInterrupted rather than exiting the process;
@@ -134,6 +139,7 @@ func Run(absDir string, opts RunOpts) (string, *RunResult, error) {
 		return "", nil, err
 	}
 
+	priceRun(absDir, opts, result)
 	logUsage(logger, opts.Name, result)
 	cliexec.DebugString(opts.TempDir, stamp+"-"+opts.Name+"-output.txt", result.FinalText)
 
@@ -161,7 +167,13 @@ func buildArgs(opts RunOpts, schemaPath string) ([]string, error) {
 		args = append(args, "--model", opts.Model)
 	}
 	if opts.Sandbox != "" {
-		args = append(args, "--sandbox", string(opts.Sandbox))
+		if opts.ResumeSessionID != "" {
+			// `codex exec resume` has no --sandbox flag, but takes the
+			// global -c/--config override Codex expresses it as.
+			args = append(args, "-c", `sandbox_mode="`+string(opts.Sandbox)+`"`)
+		} else {
+			args = append(args, "--sandbox", string(opts.Sandbox))
+		}
 	}
 	if opts.SkipGitRepoCheck {
 		args = append(args, "--skip-git-repo-check")
@@ -230,7 +242,8 @@ func logStart(opts RunOpts, logger cliexec.Logger) {
 }
 
 // logUsage writes one greppable [usage] line per call (the logger's prefix is "[codex]" or
-// "[codex] [name]").
+// "[codex] [name]"): the run's own usage and cost (see RunResult), its model
+// when the session file names one, and the models LiteLLM has no price for.
 func logUsage(logger cliexec.Logger, name string, r *RunResult) {
 	if r == nil {
 		return
@@ -240,10 +253,21 @@ func logUsage(logger cliexec.Logger, name string, r *RunResult) {
 		op = "unnamed"
 	}
 	u := r.Usage
-	if u.InputTokens == 0 && u.OutputTokens == 0 && u.CachedInputTokens == 0 {
+	if u.InputTokens == 0 && u.OutputTokens == 0 && u.CachedInputTokens == 0 && u.CacheWriteInputTokens == 0 {
 		return
 	}
-	cliexec.Emit(logger, stream.Event{Kind: stream.KindUsage}, []string{cliexec.Line(logger,
-		"[usage] op=%s in=%d out=%d cached=%d reasoning=%d",
-		op, u.InputTokens, u.OutputTokens, u.CachedInputTokens, u.ReasoningOutputTokens)})
+	line := cliexec.Line(logger,
+		"[usage] op=%s in=%d out=%d cached=%d cache_write=%d reasoning=%d cost_usd=%.4f",
+		op, u.InputTokens, u.OutputTokens, u.CachedInputTokens, u.CacheWriteInputTokens, u.ReasoningOutputTokens, r.CostUSD)
+	if r.Model != "" {
+		line += " model=" + r.Model
+	}
+	if len(r.Unpriced) > 0 {
+		names := make([]string, len(r.Unpriced))
+		for i, m := range r.Unpriced {
+			names[i] = cmp.Or(m, "none") // a response naming no model
+		}
+		line += " unpriced=" + strings.Join(names, ",")
+	}
+	cliexec.Emit(logger, stream.Event{Kind: stream.KindUsage}, []string{line})
 }

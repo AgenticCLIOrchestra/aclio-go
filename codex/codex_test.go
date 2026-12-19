@@ -23,7 +23,8 @@ func TestBuildArgs(t *testing.T) {
 		"exec", "--json",
 		"resume", "abc-123",
 		"--model", "gpt-5.5-codex",
-		"--sandbox", "read-only",
+		// `codex exec resume` has no --sandbox flag.
+		"-c", `sandbox_mode="read-only"`,
 		"--skip-git-repo-check",
 		"--ephemeral",
 		"--output-schema", "/tmp/schema.json",
@@ -31,6 +32,18 @@ func TestBuildArgs(t *testing.T) {
 	}
 	if !slices.Equal(args, want) {
 		t.Errorf("buildArgs =\n  %v\nwant\n  %v", args, want)
+	}
+}
+
+// A new run's sandbox is the --sandbox flag, which only `codex exec` has.
+func TestBuildArgsSandboxWithoutResume(t *testing.T) {
+	args, err := buildArgs(RunOpts{Prompt: "hi", Sandbox: SandboxWorkspaceWrite}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"exec", "--json", "--sandbox", "workspace-write", "--", "-"}
+	if !slices.Equal(args, want) {
+		t.Errorf("buildArgs = %v, want %v", args, want)
 	}
 }
 

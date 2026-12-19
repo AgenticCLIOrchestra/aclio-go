@@ -147,7 +147,8 @@ type Request struct {
 }
 
 // Result is the provider-agnostic outcome. Fields a provider doesn't report
-// are zero (e.g. Codex reports no cost).
+// are zero (e.g. Codex has no cache-write split by lifetime, nor
+// SessionTotals).
 type Result struct {
 	Provider  Provider
 	Text      string
@@ -155,15 +156,25 @@ type Result struct {
 	// CostUSD and the token counts are this run's (or session turn's) own.
 	// For a Claude run resuming a session without Request.ResumeTotals, they
 	// are the session's running totals, as the CLI reports them.
-	CostUSD      float64
-	InputTokens  int
+	//
+	// Codex reports no cost: a Codex run's CostUSD is its model responses
+	// priced at LiteLLM's prices, and its token counts are its own, both
+	// from the thread's session file (see codex.RunResult). Without one (an
+	// --ephemeral run) the cost is zero and the counts are what the stream
+	// reports, the thread's running totals on a resume.
+	CostUSD float64
+	// InputTokens is the input tokens not read from or written to the prompt
+	// cache, for both providers, so sums across providers compare: a Codex
+	// run's is Codex's input_tokens less its cached and cache-write tokens.
+	InputTokens int
+	// OutputTokens includes Codex's reasoning tokens.
 	OutputTokens int
 	// CachedTokens is the tokens read from the prompt cache.
 	CachedTokens int
 	// CacheCreationTokens is the tokens written to the prompt cache, split by
 	// cache lifetime into CacheCreation1hTokens (1 hour) and
-	// CacheCreation5mTokens (5 minutes); 1-hour writes cost more. Zero for
-	// Codex.
+	// CacheCreation5mTokens (5 minutes); 1-hour writes cost more. Codex
+	// reports no split, so its runs have only CacheCreationTokens.
 	CacheCreationTokens   int
 	CacheCreation1hTokens int
 	CacheCreation5mTokens int
@@ -337,13 +348,18 @@ func claudeResult(r *claude.RunResult) Result {
 	}
 }
 
+// codexResult reports r's cost and usage, with InputTokens less the cached
+// and cache-write tokens Codex counts in it, as Claude's are.
 func codexResult(r *codex.RunResult) Result {
+	u := r.Usage
 	return Result{
-		Provider:     Codex,
-		Text:         r.FinalText,
-		SessionID:    r.ThreadID,
-		InputTokens:  r.Usage.InputTokens,
-		OutputTokens: r.Usage.OutputTokens,
-		CachedTokens: r.Usage.CachedInputTokens,
+		Provider:            Codex,
+		Text:                r.FinalText,
+		SessionID:           r.ThreadID,
+		CostUSD:             r.CostUSD,
+		InputTokens:         max(u.InputTokens-u.CachedInputTokens-u.CacheWriteInputTokens, 0),
+		OutputTokens:        u.OutputTokens,
+		CachedTokens:        u.CachedInputTokens,
+		CacheCreationTokens: u.CacheWriteInputTokens,
 	}
 }
