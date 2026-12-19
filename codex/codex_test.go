@@ -90,18 +90,20 @@ func TestBuildArgsResumeID(t *testing.T) {
 		"-x",
 		"-",
 		"--dangerously-bypass-approvals-and-sandbox",
-		"abc def",
-		" abc",
 		"abc\n",
 		"abc\x00",
-		"a=b",
-		"../abc",
 	} {
 		args, err := buildArgs(RunOpts{Prompt: "x", ResumeSessionID: id, Sandbox: SandboxReadOnly}, "")
 		if err == nil {
 			t.Errorf("accepted resume id %q: %q", id, args)
 		} else if !strings.Contains(err.Error(), "invalid resume session id") {
 			t.Errorf("resume id %q: unexpected error %v", id, err)
+		}
+	}
+	// Codex also resumes by thread name, so names keep working.
+	for _, name := range []string{"my-feature", "fix login", "v1.2"} {
+		if _, err := buildArgs(RunOpts{Prompt: "x", ResumeSessionID: name}, ""); err != nil {
+			t.Errorf("refused thread name %q: %v", name, err)
 		}
 	}
 	const id = "01a28e8b-4f63-71f0-b394-5e7353bd3153"
