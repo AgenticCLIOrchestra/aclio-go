@@ -101,6 +101,20 @@ type namedEmbed struct {
 	Y     string `json:"y"`
 }
 
+type innerLeaf struct {
+	V int `json:"v"`
+}
+
+type unexportedNamed struct {
+	innerLeaf `json:"in"`
+	Y         int `json:"y"`
+}
+
+type unsettableNamed struct {
+	*hidden `json:"h"`
+	Y       int `json:"y"`
+}
+
 type selfEmbed struct {
 	*selfEmbed
 	X int `json:"x"`
@@ -146,9 +160,9 @@ func decodedKeys(t *testing.T, v any, candidates []string) []string {
 	zero, _ := json.Marshal(reflect.New(typ).Interface())
 	var got []string
 	for _, name := range candidates {
-		for _, value := range []string{`1`, `"1"`, `"\"1\""`, `true`, `[1]`, `{"x":"1"}`} {
+		for _, value := range []string{`1`, `"1"`, `"\"1\""`, `true`, `[1]`, `{"x":"1"}`, `{"v":1}`} {
 			p := reflect.New(typ)
-			if err := json.Unmarshal([]byte(`{"`+name+`":`+value+`}`), p.Interface()); err != nil {
+			if !unmarshals(`{"`+name+`":`+value+`}`, p.Interface()) {
 				continue
 			}
 			after, _ := json.Marshal(p.Interface())
@@ -160,6 +174,17 @@ func decodedKeys(t *testing.T, v any, candidates []string) []string {
 	}
 	slices.Sort(got)
 	return got
+}
+
+// unmarshals reports whether json.Unmarshal succeeds without panicking; an
+// embedded pointer to an unexported struct with a tag name panics.
+func unmarshals(doc string, v any) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	return json.Unmarshal([]byte(doc), v) == nil
 }
 
 func propertyNames(schema map[string]any) []string {
@@ -223,6 +248,18 @@ func TestEmbeddedFieldResolution(t *testing.T) {
 			strict: `{"additionalProperties":false,"properties":{"a":{"additionalProperties":false,"properties":{"x":{"type":"string"}},"required":["x"],"type":"object"},"y":{"type":"string"}},"required":["a","y"],"type":"object"}`,
 		},
 		{
+			name:   "unexported embedded struct with a name tag",
+			value:  unexportedNamed{},
+			claude: `{"additionalProperties":false,"properties":{"in":{"additionalProperties":false,"properties":{"v":{"type":"integer"}},"required":["v"],"type":"object"},"y":{"type":"integer"}},"required":["in","y"],"type":"object"}`,
+			strict: `{"additionalProperties":false,"properties":{"in":{"additionalProperties":false,"properties":{"v":{"type":"integer"}},"required":["v"],"type":"object"},"y":{"type":"integer"}},"required":["in","y"],"type":"object"}`,
+		},
+		{
+			name:   "embedded pointer to an unexported struct with a name tag",
+			value:  unsettableNamed{},
+			claude: `{"additionalProperties":false,"properties":{"y":{"type":"integer"}},"required":["y"],"type":"object"}`,
+			strict: `{"additionalProperties":false,"properties":{"y":{"type":"integer"}},"required":["y"],"type":"object"}`,
+		},
+		{
 			name:   "struct embedding itself",
 			value:  selfEmbed{},
 			claude: `{"additionalProperties":false,"properties":{"x":{"type":"integer"}},"required":["x"],"type":"object"}`,
@@ -275,7 +312,7 @@ func TestEmbeddedFieldResolution(t *testing.T) {
 
 		// The properties are exactly what json.Unmarshal fills in.
 		schema, _ := FromType(c.value)
-		candidates := []string{"note", "y", "deep", "other", "a", "h", "r", "Bad", "a\\b", "strings", "number", "ptr", "text"}
+		candidates := []string{"note", "y", "deep", "other", "a", "h", "in", "r", "Bad", "a\\b", "strings", "number", "ptr", "text"}
 		if strings.Contains(c.name, "tagged") {
 			candidates = append(candidates, "X")
 		} else {
