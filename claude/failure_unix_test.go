@@ -13,7 +13,7 @@ import (
 
 // failedResult is a result line as Claude Code prints it for a run that hit
 // --max-turns, before exiting 1.
-const failedResult = `{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":3,"session_id":"S1","total_cost_usd":0.42,"usage":{"input_tokens":12,"output_tokens":34},"terminal_reason":"max_turns"}`
+const failedResult = `{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":3,"session_id":"S1","total_cost_usd":0.42,"usage":{"input_tokens":12,"output_tokens":34},"terminal_reason":"max_turns","errors":["Reached maximum number of turns (1)"]}`
 
 // runStream keeps the result line of a CLI that exits non-zero after it.
 func TestRunStreamKeepsResultOnFailure(t *testing.T) {
@@ -36,7 +36,7 @@ func TestRunFailureKeepsResult(t *testing.T) {
 		fakeCLIExit(t, "claude", 1, failedResult)
 		var log bytes.Buffer
 		out, err := Run(t.TempDir(), RunOpts{Prompt: "hi", ModelID: Default, Name: "x", Stream: streamed, LogWriter: &log})
-		if err == nil || err.Error() != "claude: exit status 1: error_max_turns" {
+		if err == nil || err.Error() != `claude: exit status 1: error_max_turns: ["Reached maximum number of turns (1)"]` {
 			t.Errorf("stream=%v: err = %v", streamed, err)
 		}
 		var ee *exec.ExitError

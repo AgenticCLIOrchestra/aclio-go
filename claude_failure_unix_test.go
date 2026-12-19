@@ -20,7 +20,7 @@ func failingClaude(t *testing.T) {
 	dir := t.TempDir()
 	script := `#!/bin/sh
 cat >/dev/null
-printf '%s\n' '{"type":"result","subtype":"error_max_turns","is_error":true,"session_id":"S1","total_cost_usd":0.42,"usage":{"input_tokens":12,"output_tokens":34}}'
+printf '%s\n' '{"type":"result","subtype":"error_max_turns","is_error":true,"session_id":"S1","total_cost_usd":0.42,"usage":{"input_tokens":12,"output_tokens":34},"errors":["Reached maximum number of turns (1)"]}'
 exit 1
 `
 	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o755); err != nil {
@@ -31,7 +31,7 @@ exit 1
 
 func checkFailedClaude(t *testing.T, res Result, err error) {
 	t.Helper()
-	if err == nil || err.Error() != "claude: exit status 1: error_max_turns" {
+	if err == nil || err.Error() != `claude: exit status 1: error_max_turns: ["Reached maximum number of turns (1)"]` {
 		t.Errorf("err = %v", err)
 	}
 	var ee *exec.ExitError

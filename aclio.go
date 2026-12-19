@@ -376,23 +376,18 @@ func Run(req Request) (Result, error) {
 	case Claude:
 		opts := claudeOpts(req)
 		out, err := claude.Run(req.Dir, opts)
-		if err != nil {
-			if out == "" {
-				return Result{}, err
-			}
-			parsed, perr := claude.ParseResult(out)
-			if perr != nil {
-				return Result{}, err
-			}
-			parsed.OwnTotals, parsed.SessionTotals = claude.SplitTotals(parsed, opts.ResumeTotals)
-			return claudeResult(parsed), err
+		if out == "" {
+			return Result{}, err
 		}
-		parsed, err := claude.ParseResult(out)
-		if err != nil {
-			return Result{}, fmt.Errorf("parsing claude output: %w", err)
+		parsed, perr := claude.ParseResult(out)
+		if perr != nil {
+			if err != nil {
+				return Result{}, err
+			}
+			return Result{}, fmt.Errorf("parsing claude output: %w", perr)
 		}
 		parsed.OwnTotals, parsed.SessionTotals = claude.SplitTotals(parsed, opts.ResumeTotals)
-		return claudeResult(parsed), nil
+		return claudeResult(parsed), err
 	case Codex:
 		if err := checkCodex(req); err != nil {
 			return Result{}, err
