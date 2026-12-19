@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/term"
@@ -162,10 +163,10 @@ func decodeLine(in *bufio.Reader, out io.Writer, wait func(time.Duration) bool) 
 				continue // arrows, function keys, ...: ignored
 			}
 			switch {
-			case k.mods&^modShift == modCtrl && k.code == 'c':
+			case k.mods&^modShift == modCtrl && unicode.ToLower(k.code) == 'c':
 				io.WriteString(out, "^C\r\n")
 				return "", ErrInterrupted
-			case k.mods&^modShift == modCtrl && k.code == 'd':
+			case k.mods&^modShift == modCtrl && unicode.ToLower(k.code) == 'd':
 				if len(buf) == 0 {
 					io.WriteString(out, "\r\n")
 					return "", io.EOF

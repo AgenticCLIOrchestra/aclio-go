@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.2] - 2026-12-19
+
+### Fixed
+- `terminal.ReadLine` did not match ctrl+c and ctrl+d when the terminal reported them with shift held in the keyboard modes it turns on itself: the kitty keyboard protocol sends ctrl+shift+c as `CSI 99;6u`, and xterm modifyOtherKeys=2 sends it as `CSI 27;6;67~` (the upper-case code), so the chord was ignored. The key code is now compared case-insensitively: ctrl+c (with or without shift) returns `ErrInterrupted`, and ctrl+d returns `io.EOF` on an empty line and is ignored otherwise
+- Tests: the key decoder for kitty ctrl+shift+c, xterm ctrl+shift+c and xterm ctrl+shift+d on an empty line
+
 ## [0.24.1] - 2026-12-19
 
 ### Fixed
@@ -70,14 +76,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - A Claude session forking a conversation (`ResumeID` with `ClaudeOpts.ForkSession`) could write into the conversation it was asked to fork: when its claude process died before the fork's first result, the new process resumed `ResumeID` without `--fork-session` and the turn went into the caller's conversation, which `SessionID` then reported. This happened on the automatic retry and on the next `Send` after a first turn that failed without a result. The session now forks `ResumeID` again (`--resume <ResumeID> --fork-session`) on every new process until a turn has reported the fork's own id, and resumes that fork after it. A fork whose process died first is abandoned and the turn sent on a new fork
 - Tests: with a fake `claude` recording each start's arguments, a forked session whose process dies on the first turn, dies after the first turn, and fails its first turn twice
-
-## [0.21.3] - 2026-12-19
-
-### Fixed
-- `terminal.ReadLine` ignored ctrl+c and ctrl+d in the keyboard modes it turns on itself (the kitty keyboard protocol and xterm modifyOtherKeys=2), where the terminal sends them as `CSI 99;5u` / `CSI 100;5u` or `CSI 27;5;99~` / `CSI 27;5;100~` instead of bytes `0x03` and `0x04`. These sequences are now decoded: ctrl+c returns `ErrInterrupted`, and ctrl+d returns `io.EOF` on an empty line and is ignored otherwise, as the control bytes are. Caps lock and num lock are masked off the modifiers (kitty reports them), so shift+enter also works with either one on, and `CSI 13;20u` is no longer taken for shift+enter. A key release is ignored, and a character a terminal reports as `CSI <code>u` is inserted. Every other chord is still ignored
-- An SS3 sequence (`ESC O P` for F1, `ESC O A` for an arrow in application-cursor mode) put its final letter into the line; the whole sequence is now consumed and ignored
-- An escape sequence split right after its ESC (over ssh, under load) was taken for a lone ESC press, so a split bracketed-paste start was inserted as text, the pasted newline sent the line, and the rest of the paste leaked into the next `ReadLine`. On unix an ESC with nothing buffered after it now waits up to 200 ms for more input before it counts as a lone ESC. Windows keeps the old behaviour
-- Tests: the key decoder for each of these inputs, checking nothing is left for the next read, and a Linux pty test driving the raw-mode read end to end, the split paste included
 
 ## [0.21.1] - 2026-12-19
 
@@ -321,6 +319,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.24.2]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.1...v0.24.2
 [0.24.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.0...v0.24.1
 [0.24.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.23.1...v0.24.0
 [0.23.1]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.23.0...v0.23.1
