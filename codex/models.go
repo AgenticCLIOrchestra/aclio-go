@@ -8,8 +8,9 @@ package codex
 type Model string
 
 // Codex models, current as of 2026-12 (codex debug models, codex-cli
-// 0.179.0): the models shown in Codex's picker, leaving out the retiring
-// gpt-5.6-sol and gpt-5.6-terra and the internal ones. Codex fetches its
+// 0.179.0): every model Codex's picker lists (visibility "list"),
+// including those that have an upgrade target; the internal models are left
+// out. Codex fetches its
 // catalog per account, so the models an account offers can differ and change
 // over time.
 const (
@@ -24,7 +25,10 @@ const (
 	GPT6Astra  Model = "gpt-6-astra"
 	GPT6Sol    Model = "gpt-6-sol"
 	GPT6Luna   Model = "gpt-6-luna"
+	GPT56Sol   Model = "gpt-5.6-sol"
+	GPT56Terra Model = "gpt-5.6-terra"
 	GPT56Luna  Model = "gpt-5.6-luna"
+	GPT55      Model = "gpt-5.5"
 )
 
 // Models returns the model constants (not Default) in the order of Codex's
@@ -39,6 +43,9 @@ func Models() []Model {
 		GPT6Astra,
 		GPT6Sol,
 		GPT6Luna,
+		GPT56Sol,
+		GPT56Terra,
 		GPT56Luna,
+		GPT55,
 	}
 }

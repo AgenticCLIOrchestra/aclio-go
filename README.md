@@ -205,7 +205,7 @@ final, result, err := codex.Run("/abs/workdir", codex.RunOpts{
 // result.CostUSD, result.Model, result.Unpriced
 ```
 
-`RunOpts.Model` is a `codex.Model`. The package has constants for the models Codex's picker shows, current as of 2026-12 (codex-cli 0.179.0): `codex.GPT63Astra`, `GPT62Sol`, `GPT62Astra`, `GPT61Terra`, `GPT61Sol`, `GPT6Astra`, `GPT6Sol`, `GPT6Luna` and `GPT56Luna`. `codex.Models()` returns them in the picker's order, for a UI to list. `codex.Default` (empty) leaves `--model` off. Codex fetches its catalog per account, so yours may differ. The constants are a convenience, not a whitelist: any other model name made of letters, digits, `.`, `_` and `-` is passed through (`Model: "o3"`).
+`RunOpts.Model` is a `codex.Model`. The package has constants for every model Codex's picker lists, current as of 2026-12 (codex-cli 0.179.0): `codex.GPT63Astra`, `GPT62Sol`, `GPT62Astra`, `GPT61Terra`, `GPT61Sol`, `GPT6Astra`, `GPT6Sol`, `GPT6Luna`, `GPT56Sol`, `GPT56Terra`, `GPT56Luna` and `GPT55`. `codex.Models()` returns them in the picker's order, for a UI to list. `codex.Default` (empty) leaves `--model` off. Codex fetches its catalog per account, so yours may differ. The constants are a convenience, not a whitelist: any other model name made of letters, digits, `.`, `_` and `-` is passed through (`Model: "o3"`).
 
 Codex takes a schema *file*, so the `codex` package writes your schema to a temp file for `--output-schema` and decodes the agent's final message (the JSON document) into your type:
 

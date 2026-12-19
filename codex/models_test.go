@@ -36,7 +36,7 @@ func TestModelDefault(t *testing.T) {
 // The constants are a convenience, not a whitelist: other model names still
 // pass, and malformed ones are still rejected.
 func TestModelNotWhitelist(t *testing.T) {
-	for _, m := range []Model{"o3", "gpt-5.6-sol", "my-provider.model_1"} {
+	for _, m := range []Model{"o3", "gpt-5.4", "my-provider.model_1"} {
 		if _, err := buildArgs(RunOpts{Prompt: "hi", Model: m}, ""); err != nil {
 			t.Errorf("buildArgs(%q): %v", m, err)
 		}
@@ -68,7 +68,10 @@ func TestModelsOrder(t *testing.T) {
 		"gpt-6-astra",
 		"gpt-6-sol",
 		"gpt-6-luna",
+		"gpt-5.6-sol",
+		"gpt-5.6-terra",
 		"gpt-5.6-luna",
+		"gpt-5.5",
 	}
 	got := Models()
 	if !slices.Equal(got, want) {
