@@ -25,8 +25,7 @@ const (
 	Sonnet55 Model = "claude-sonnet-5-5"
 	Haiku55  Model = "claude-haiku-5-5"
 
-	// Pinned model IDs of the previous generation (current as of 2026-07),
-	// still served.
+	// Earlier pinned model IDs (current as of 2026-07), still served.
 	Fable5  Model = "claude-fable-5"
 	Opus48  Model = "claude-opus-4-8"
 	Sonnet5 Model = "claude-sonnet-5"
