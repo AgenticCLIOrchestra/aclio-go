@@ -23,14 +23,17 @@ var ErrSessionEnded = claude.ErrSessionEnded
 // stream-json, so later turns skip the process start and transcript reload a
 // resumed Run pays. Should that process die, the next turn starts a new one
 // resuming the conversation (and a turn the death cut short is sent once
-// more). With Codex, every turn is a Run resuming the previous turn's thread,
-// so a session behaves exactly like chained Runs.
+// more). A forked session forks the caller's conversation again on every new
+// process until a turn has reported the fork's own id, so the caller's
+// conversation itself is never resumed. With Codex, every turn is a Run
+// resuming the previous turn's thread, so a session behaves exactly like
+// chained Runs.
 type Session struct {
-	mu      sync.Mutex // held for a whole turn
-	req     Request
-	id      string // the conversation so far
-	started bool   // a claude process has been started at least once
-	closed  bool
+	mu     sync.Mutex // held for a whole turn
+	req    Request
+	id     string // the conversation so far
+	forked bool   // a turn has reported an id of our own: a fork's, once forked
+	closed bool
 
 	// live is the current claude process, nil before the first Claude turn
 	// and after one died. Atomic so Interrupt can reach it mid-turn.
@@ -129,20 +132,24 @@ func sendClaude[T any](s *Session, prompt string) (T, Result, error) {
 			// process started after one died restores the same totals as the
 			// first: req.ResumeTotals, which claudeOpts has set.
 			//
-			// Fork the caller's conversation once, at the start; a restart
-			// resumes our own fork.
-			opts.ForkSession = opts.ForkSession && !s.started && s.id != ""
+			// Fork the caller's conversation until a turn has reported the
+			// fork's own id; only then does a new process resume the fork. A
+			// fork whose process died before that is abandoned and the turn
+			// sent on a new fork: resuming s.id without --fork-session would
+			// write into the conversation the caller asked to leave alone.
+			opts.ForkSession = opts.ForkSession && !s.forked && s.id != ""
 			var err error
 			if cs, err = claude.Start(s.req.Dir, opts); err != nil {
 				return zero, Result{}, err
 			}
-			s.started = true
 			s.live.Store(cs)
 		}
 
 		v, parsed, err := claude.SendStructured[T](cs, prompt)
+		// A forked process has no id until a result line reports the fork's.
 		if id := claude.SessionID(cs); id != "" {
 			s.id = id
+			s.forked = true
 		}
 		if errors.Is(err, claude.ErrSessionEnded) {
 			_ = claude.Close(cs)
