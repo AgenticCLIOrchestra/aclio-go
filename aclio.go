@@ -186,7 +186,7 @@ type Request struct {
 	// Provider is Claude.
 	ClaudeOpts *claude.RunOpts
 	// CodexOpts supplies Codex-only extras (Sandbox, SkipGitRepoCheck,
-	// Ephemeral, TempDir, IgnoreUserConfig, and MCPServers, which replaces
+	// Ephemeral, TempDir, IgnoreUserConfig, Config, and MCPServers, which replaces
 	// the Request's when set). Consulted only when Provider is Codex.
 	CodexOpts *codex.RunOpts
 }
@@ -505,6 +505,7 @@ func codexOpts(req Request) codex.RunOpts {
 		opts.SkipGitRepoCheck = e.SkipGitRepoCheck
 		opts.Ephemeral = e.Ephemeral
 		opts.TempDir = e.TempDir
+		opts.Config = e.Config
 	}
 	opts.MCPServers, _ = codexMCPServers(req.MCPServers, req.Env)
 	if e := req.CodexOpts; e != nil && e.MCPServers != nil {

@@ -378,6 +378,69 @@ func TestRunMCPServers(t *testing.T) {
 	}
 }
 
+// A run with Config passes it to the CLI as -c overrides, with
+// --ignore-user-config, names its keys on the [start] line and keeps its
+// values out of the log and the debug dumps.
+func TestRunConfig(t *testing.T) {
+	fakeCodex(t, resumedStream...)
+	bin := filepath.Dir(lookPath(t, "codex"))
+	argsFile := filepath.Join(t.TempDir(), "args")
+	if err := os.Rename(filepath.Join(bin, "codex"), filepath.Join(bin, "codex-real")); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + argsFile + "'\nexec '" + filepath.Join(bin, "codex-real") + "'\n"
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(wrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var log bytes.Buffer
+	tempDir := t.TempDir()
+	_, _, err := Run(t.TempDir(), RunOpts{
+		Prompt:           "hi",
+		Ephemeral:        true,
+		IgnoreUserConfig: true,
+		TempDir:          tempDir,
+		LogWriter:        &log,
+		Config: map[string]string{
+			"model_provider":                        `"orchestrator"`,
+			"model_providers.orchestrator.base_url": `"http://pr0xy.example/v1"`,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "--ignore-user-config\n-c\nmodel_provider=\"orchestrator\"\n-c\nmodel_providers.orchestrator.base_url=\"http://pr0xy.example/v1\"\n"
+	if !strings.Contains(string(got), want) {
+		t.Errorf("args = %q, want %q", got, want)
+	}
+	if !strings.Contains(log.String(), "[codex] [start] op=unnamed model=default prompt_chars=2 config=model_provider,model_providers.orchestrator.base_url\n") {
+		t.Errorf("log = %q", log.String())
+	}
+	if strings.Contains(log.String(), "pr0xy") || strings.Contains(log.String(), `"orchestrator"`) {
+		t.Errorf("log leaks a value: %q", log.String())
+	}
+	entries, err := os.ReadDir(tempDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) == 0 {
+		t.Fatal("no debug dumps")
+	}
+	for _, e := range entries {
+		data, err := os.ReadFile(filepath.Join(tempDir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "pr0xy") || strings.Contains(string(data), "orchestrator") {
+			t.Errorf("%s leaks a value: %s", e.Name(), data)
+		}
+	}
+}
+
 func lookPath(t *testing.T, name string) string {
 	t.Helper()
 	p, err := exec.LookPath(name)

@@ -61,6 +61,69 @@ func TestRunMCPServers(t *testing.T) {
 	}
 }
 
+// CodexOpts.Config reaches the CLI as -c overrides beside
+// --ignore-user-config, for a run and for a session's first and resumed
+// turns.
+func TestCodexConfig(t *testing.T) {
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "args")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '" + argsFile + "'\necho END >> '" + argsFile + "'\ncat >/dev/null\n" +
+		`echo '{"type":"thread.started","thread_id":"t1"}'` + "\n" +
+		`echo '{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}'` + "\n" +
+		`echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}'` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	req := Request{
+		Provider:  Codex,
+		Dir:       t.TempDir(),
+		LogWriter: &strings.Builder{},
+		CodexOpts: &codex.RunOpts{
+			Ephemeral:        true,
+			IgnoreUserConfig: true,
+			Config: map[string]string{
+				"model_providers.orchestrator.env_key": `"ORCHESTRATOR_OPENAI_API_KEY"`,
+				"model_provider":                       `"orchestrator"`,
+			},
+		},
+	}
+	run := req
+	run.Prompt = "hi"
+	if _, err := Run(run); err != nil {
+		t.Fatal(err)
+	}
+	s, err := StartSession(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseSession(s)
+	for range 2 {
+		if _, err := Send(s, "hi"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	data, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := strings.Split(strings.TrimSuffix(string(data), "END\n"), "END\n")
+	if len(calls) != 3 {
+		t.Fatalf("calls = %q", calls)
+	}
+	const overrides = "--ignore-user-config\n-c\nmodel_provider=\"orchestrator\"\n-c\nmodel_providers.orchestrator.env_key=\"ORCHESTRATOR_OPENAI_API_KEY\"\n"
+	for i, call := range calls {
+		if !strings.Contains(call, overrides) {
+			t.Errorf("call %d args = %q, want %q", i, call, overrides)
+		}
+	}
+	if !strings.HasPrefix(calls[2], "exec\n--json\nresume\nt1\n") {
+		t.Errorf("second turn args = %q, want a resume of t1", calls[2])
+	}
+}
+
 // failingCodex puts a fake codex first on PATH that starts thread t-fail,
 // reports a refused request and exits 1, and returns a CODEX_HOME holding the
 // thread's session file.
