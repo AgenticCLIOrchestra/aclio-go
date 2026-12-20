@@ -89,6 +89,7 @@ func TestBuildArgsConfigRejects(t *testing.T) {
 		"key with empty part":   {"a..b": "1"},
 		"key ending with .":     {"a.": "1"},
 		"empty value":           {"a": ""},
+		"whitespace value":      {"a": "  "},
 		"value with newline":    {"a": `"` + secret + "\nb\""},
 		"value with CR":         {"a": `"` + secret + "\r\""},
 		"value with NUL":        {"a": `"` + secret + "\x00\""},

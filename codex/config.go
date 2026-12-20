@@ -36,7 +36,7 @@ func configKeys(config map[string]string) []string {
 
 // configArgs is the -c <key>=<value> overrides for config, sorted by key:
 // none without config. A key must be a dotted path of letters, digits, _ and
-// -, outside what RunOpts already sets; a value non-empty valid UTF-8 without
+// -, outside what RunOpts already sets; a value non-blank valid UTF-8 without
 // a newline or NUL. Errors name the key, never the value: values can hold
 // URLs or tokens, and the error lands in the debug dumps.
 func configArgs(config map[string]string) ([]string, error) {
@@ -54,8 +54,8 @@ func configArgs(config map[string]string) ([]string, error) {
 		}
 		value := config[key]
 		switch {
-		case value == "":
-			return nil, fmt.Errorf("config key %q has an empty value", key)
+		case strings.TrimSpace(value) == "":
+			return nil, fmt.Errorf("config key %q has an empty value (Codex trims it)", key)
 		case !utf8.ValidString(value):
 			return nil, fmt.Errorf("config key %q has a value that is not valid UTF-8", key)
 		case strings.ContainsAny(value, "\n\r\x00"):
