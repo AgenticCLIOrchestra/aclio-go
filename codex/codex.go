@@ -78,8 +78,25 @@ type RunOpts struct {
 	// $CODEX_HOME/config.toml (the login still comes from CODEX_HOME), so none
 	// of the user's own MCP servers start, but neither do the user's default
 	// model, reasoning effort, profiles and other settings apply. A project's
-	// .codex/config.toml and the system config are still loaded.
+	// .codex/config.toml and the system config are still loaded. Give such a
+	// run the settings it needs from config.toml through Config.
 	IgnoreUserConfig bool `json:"ignore_user_config"`
+	// Config holds Codex configuration overrides: a key, the dotted path of a
+	// config.toml setting (model_provider, model_providers.<id>.base_url,
+	// sandbox_workspace_write.network_access), to its value written as TOML
+	// ("http://openai-proxy/v1" with its quotes, 0, true). Each goes on the
+	// command line as -c <key>=<value>, sorted by key, on a new run and a
+	// resume alike, before the MCP servers' overrides. Unlike
+	// $CODEX_HOME/config.toml, they apply with IgnoreUserConfig too, so this
+	// is how such a run gets a custom model provider or any other setting
+	// without a field of its own. Keys hold letters, digits, _ and -, joined
+	// by dots; values are non-empty valid UTF-8 without a newline or NUL; a
+	// key under what RunOpts sets itself (sandbox_mode, approval_policy,
+	// mcp_servers, model) is an error, as is any other bad entry, before the
+	// CLI starts. Codex itself rejects a key it doesn't know at startup. The
+	// values are visible in the process list, but never logged (the [start]
+	// line lists the keys only) nor written to the debug dumps.
+	Config map[string]string `json:"-"`
 	// MCPServers maps a server name to its configuration: the MCP servers the
 	// agent may use during this run, calling their tools as
 	// mcp__<name>__<tool>. `codex exec` has no MCP flag, so they go on the
@@ -255,6 +272,11 @@ func buildArgs(opts RunOpts, schemaPath string) ([]string, error) {
 	if opts.IgnoreUserConfig {
 		args = append(args, "--ignore-user-config")
 	}
+	config, err := configArgs(opts.Config)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, config...)
 	mcp, err := mcpArgs(opts.MCPServers)
 	if err != nil {
 		return nil, err
@@ -331,6 +353,10 @@ func logStart(opts RunOpts, logger cliexec.Logger) {
 		model = "default"
 	}
 	line := cliexec.Line(logger, "[start] op=%s model=%s prompt_chars=%d", op, model, len(opts.Prompt))
+	if len(opts.Config) > 0 {
+		// Keys only: the values may carry URLs or tokens.
+		line += " config=" + strings.Join(configKeys(opts.Config), ",")
+	}
 	if len(opts.MCPServers) > 0 {
 		// Names only: the configurations may carry secrets.
 		line += " mcp_servers=" + strings.Join(mcpServerNames(opts.MCPServers), ",")

@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.0] - 2026-12-20
+
+### Added
+- `codex.RunOpts.Config`, Codex configuration overrides: a key (the dotted path of a `config.toml` setting, e.g. `model_providers.orchestrator.base_url`) to its value written as TOML (`"http://openai-proxy/v1"`, `0`, `true`). Each becomes `-c <key>=<value>`, sorted by key, on a new run and on a resume alike, after `--ignore-user-config` and before the MCP overrides and `--output-schema`. Unlike `$CODEX_HOME/config.toml`, the overrides apply with `IgnoreUserConfig`, so a run that sets it (or gets it from `aclio` with MCP servers) can still get a custom model provider and other settings with no `RunOpts` field of their own
+  - checked before the CLI starts: a key is letters, digits, `_` and `-` joined by dots, not starting with `-`; a value is non-empty valid UTF-8 without a newline or NUL; a key under what `RunOpts` already sets (`sandbox_mode`, `approval_policy`, `mcp_servers`, `model`, compared as whole segments, so `model_provider` is allowed) is an error. Error messages name the key, never the value
+  - never logged: the `[start]` line lists the keys only (`config=model_provider,…`), and the debug dumps leave `Config` out. The values are still visible in the process list
+- `aclio.Request.CodexOpts.Config` is passed through to every Codex run, `RunStructured` and session turns and their resumes included
+- README: a "Codex configuration overrides" section, and notes that `Config` is how to give Codex settings when `--ignore-user-config` is on
+- Tests: `buildArgs` emits sorted `-c` pairs on a new run and a resume, with `IgnoreUserConfig`, and none without `Config`; bad keys, bad values and reserved keys are rejected without quoting the value; a fake `codex` sees the overrides from `codex.Run` and from `aclio.Run` and a session's first and resumed turns; the `[start]` line names the keys and neither it nor the dumps hold a value
+
 ## [0.27.0] - 2026-12-19
 
 ### Added
@@ -377,6 +387,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `terminal` package — raw-mode `ReadLine` with claude-code-like ergonomics: enter sends, shift+enter inserts a newline (kitty keyboard protocol and xterm modifyOtherKeys), bracketed paste inserted verbatim, ctrl+c returns `ErrInterrupted` instead of killing the process, plain buffered fallback for non-TTY stdin
 - CI: PR checks (Go build + test, changelog and version validation) and a post-merge release pipeline (git tag, GitHub release with the version's changelog entry, Go proxy trigger)
 
+[0.28.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/AgenticCLIOrchestra/aclio-go/compare/v0.24.5...v0.25.0
